@@ -5,7 +5,7 @@ teach Claude (and Codex) to work a live CRM well through it. The server carries 
 generic tools over the instance's REST API — `summarize_api`, `search_api_operations`,
 `execute_read_only_api_request`, `execute_api_request` — and sends no orientation of its own. This plugin adds the rest: the
 namespace grammar, AQL, the describe-before-write and read-back loop, layout visibility,
-bulk and delete procedures, files and contact merges.
+bulk and delete procedures, files, contact merges and saved canvases.
 
 Records lane only — **no metadata authoring, no deploy**. Changing the model is the
 [aspen-code](https://github.com/aspen-crm/aspen-code) plugin's lane.
@@ -53,6 +53,7 @@ operations and is annotated read-only.
 | `explore` | The Describe API: the object catalog, an object's fields and constraints, record types, layouts (which fields the page shows), list views, tabs, picklists, `describe/me`. |
 | `records` | Reads as AQL (list, get, search, related, activity, history) and writes through `/data/{object}` — create, update, bulk update up to 100 rows, delete — with the describe → show → write → read-back loop and the layout-visibility check. |
 | `query-report` | AQL by hand: filters, joins, `ROWCOUNT`, `GROUP BY`/`HAVING` aggregates, paging. |
+| `canvas` | Save a dashboard in Aspen as a live Canvas: a report-shaped query plus metric, chart, note and table blocks, checked with `/crm/canvas/run`, saved with `/crm/canvas/save`, linked back. |
 | `files` | Upload a small file (`/data/files`), set a record's file field, read a file back; `attachment_p` for records with no file field. |
 | `contact-merge` | Find duplicates and merge or unmerge `contact_p` pairs through the platform's endpoints. |
 | `bulk-data` | Jobs past one request: more than 100 rows, creates at scale, deletes across a set, file-driven loads — in confirmed chunks, verified. |
@@ -68,6 +69,7 @@ operations and is annotated read-only.
   `bulk-data` chunks larger jobs. Deletes are permanent and always confirmed in words first.
 - **No links.** The hosted server returns no deep links into the app, and a hand-built URL
   lands on an in-app 404, so the skills name records (label, display value, `id_p`) instead.
+  A saved canvas is the exception: its save answers the path to link.
 - **No hooks, no scripts, no server wiring.** Credentials live in the host's connector and
   every write goes through one tool the host already gates; a hook would reach only Claude
   Code, and the plugin has to hold in Cowork and Codex too.
@@ -81,6 +83,6 @@ operations and is annotated read-only.
 .claude-plugin/plugin.json        # Claude manifest (name: aspencrm-ai)
 .codex-plugin/plugin.json         # Codex manifest — skills only
 agents/schema-explorer.md         # subagent wrapper for Claude hosts
-skills/<name>/SKILL.md            # the eight skills above
+skills/<name>/SKILL.md            # the nine skills above
 test/                             # manifest limits, packaging, and the skills' API paths
 ```

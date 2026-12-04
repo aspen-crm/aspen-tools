@@ -15,9 +15,11 @@ const skills = readdirSync(skillsDir, { withFileTypes: true })
 const agents = readdirSync(join(root, 'agents'))
   .map((name) => ({ dir: `agents/${name}`, text: readFileSync(join(root, 'agents', name), 'utf8') }));
 
-// `summarize_api` on a live instance, 2026-10-07; unchanged on 2026-10-13. Refresh it when the
-// server's catalog moves.
+// `summarize_api` on a live instance, 2026-10-07; unchanged on 2026-10-13. The canvas and report
+// operations come from the platform source. Refresh it when the server's catalog moves.
 const OPERATIONS = `
+POST /crm/canvas/run
+POST /crm/canvas/save
 POST /crm/contact/duplicates/search
 POST /crm/contact/roles/for-record
 POST /crm/merge/contact_p
@@ -53,6 +55,7 @@ POST /describe/object_p
 POST /describe/picklist_p
 POST /describe/record/layout_p
 POST /describe/record/object_p
+POST /describe/report_p
 POST /describe/tab_collection_p
 POST /describe/tab_p
 `.trim().split('\n').map((line) => {
@@ -61,7 +64,7 @@ POST /describe/tab_p
 });
 for (const component of ['codefile_p', 'config_p', 'config_var_p', 'field_p', 'layout_p', 'lifecycle_p',
   'list_view_p', 'object_p', 'object_type_p', 'permission_set_p', 'picklist_filter_p', 'picklist_p',
-  'queue_p', 'search_config_p', 'security_profile_p', 'state_type_p', 'tab_collection_p', 'tab_p']) {
+  'queue_p', 'report_p', 'search_config_p', 'security_profile_p', 'state_type_p', 'tab_collection_p', 'tab_p']) {
   OPERATIONS.push({ method: 'POST', segments: ['describe', 'identifiers', component] });
 }
 

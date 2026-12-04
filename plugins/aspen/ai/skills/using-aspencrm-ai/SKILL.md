@@ -1,6 +1,6 @@
 ---
 name: using-aspencrm-ai
-description: Use when starting any task that reads or writes a customer's Aspen CRM through the instance's hosted MCP (tools summarize_api, search_api_operations, execute_read_only_api_request, execute_api_request) — viewing, searching, reporting on, creating, updating, bulk-updating or deleting records, attaching files, merging contacts. Routes each moment to the right skill and carries the platform grammar the server does not send. No metadata authoring or deployment.
+description: Use when starting any task that reads or writes a customer's Aspen CRM through the instance's hosted MCP (tools summarize_api, search_api_operations, execute_read_only_api_request, execute_api_request) — viewing, searching, reporting on, creating, updating, bulk-updating or deleting records, attaching files, merging contacts, saving a dashboard as an Aspen Canvas. Routes each moment to the right skill and carries the platform grammar the server does not send. No metadata authoring or deployment.
 ---
 
 # Using Aspen CRM (hosted MCP)
@@ -115,7 +115,8 @@ upload, merge, unmerge — waits for it.
 
 The hosted server returns no deep links into the app. **Never build one from a host name** —
 a hand-made path lands on an in-app 404. Name what you touched so the user can find it: the
-object's label, the record's display value and its `id_p`.
+object's label, the record's display value and its `id_p`. The one exception is a saved
+canvas, whose save answers its own `path` (`canvas`).
 
 ## Identity — never handle a credential
 
@@ -145,6 +146,7 @@ user; anything written is attributed to that user, not to the host account.
 | Reading records (list, get one, search, related, a record's activity) or writing one + proving it | `records` |
 | The same change across up to 100 records, or deleting a few | `records` (bulk) |
 | A question about records: a filtered list, a count, a total or average, a group-by sum ("pipeline by stage") | `query-report` |
+| Saving a dashboard in Aspen as a live Canvas, or changing a saved one | `canvas` |
 | Merging duplicate contacts, finding duplicates, or unmerging (contacts only) | `contact-merge` |
 | Uploading or attaching a file to a record, or reading one back | `files` |
 | More than 100 rows, creating many records, a delete across many, or a load from a file | `bulk-data` |
