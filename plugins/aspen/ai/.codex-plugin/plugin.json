@@ -1,6 +1,6 @@
 {
   "name": "aspencrm-ai",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "author": {
     "name": "Aspen CRM"
   },
@@ -14,12 +14,12 @@
     "files",
     "bulk"
   ],
-  "description": "Work an Aspen CRM through its hosted MCP connector: explore the model, read, search and report on records, create, update, bulk-update and delete them, attach files, and merge duplicate contacts. Every write waits for your yes.",
+  "description": "Work an Aspen CRM through its hosted MCP connector: explore the model, read, search and report on records, create, update, bulk-update and delete them, attach files, merge duplicate contacts, and save dashboards as live Aspen Canvases. Every write waits for your yes.",
   "skills": "./skills/",
   "interface": {
     "displayName": "Aspen CRM AI",
     "shortDescription": "Explore, report on and update Aspen CRM records through the instance's hosted MCP.",
-    "longDescription": "Explore the model, read, search and report on Aspen CRM records, create, update, bulk-update and delete them, attach files, and merge duplicate contacts, through the instance's hosted MCP server. Add that server to Codex separately; this plugin carries the know-how, not the connection.",
+    "longDescription": "Explore the model, read, search and report on Aspen CRM records, create, update, bulk-update and delete them, attach files, merge duplicate contacts, and save dashboards as live Aspen Canvases, through the instance's hosted MCP server. Add that server to Codex separately; this plugin carries the know-how, not the connection.",
     "developerName": "Aspen CRM",
     "category": "Productivity",
     "capabilities": [
