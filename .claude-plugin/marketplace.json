@@ -8,7 +8,7 @@
     {
       "name": "aspencrm-ai",
       "source": "./plugins/aspen/ai",
-      "description": "Work an Aspen CRM through its hosted MCP connector: explore the model, read, search and report on records, create, update, bulk-update and delete them, attach files, merge duplicate contacts, and save dashboards as live Aspen Canvases. Every write waits for your yes."
+      "description": "Work an Aspen CRM through its hosted MCP connector: explore the model, read, search and report on records, create, update, bulk-update and delete them, attach files, and merge duplicate contacts. Every write waits for your yes."
     }
   ]
 }
