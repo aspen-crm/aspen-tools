@@ -51,10 +51,9 @@ connector alongside it.
 | Host | How |
 |---|---|
 | Claude Code | `/plugin marketplace add aspen-crm/aspen-tools` then `/plugin install aspencrm-ai@aspen` |
-| Cowork | **Customize -> Plugins**, upload [aspencrm-ai-plugin.zip](https://github.com/aspen-crm/aspen-tools/releases/download/aspencrm-ai-latest/aspencrm-ai-plugin.zip) |
+| Cowork | **Customize -> Plugins -> Add marketplace**, `aspen-crm/aspen-tools`, then install **aspencrm-ai** (or upload [aspencrm-ai-plugin.zip](https://github.com/aspen-crm/aspen-tools/releases/download/aspencrm-ai-latest/aspencrm-ai-plugin.zip)) |
 
-Cowork installs a plugin by uploading a zip, which is the only difference — same plugin, same
-version. The marketplace is named `aspen`, which is what the `@aspen` suffix refers to.
+Cowork can add the same marketplace, or take the release zip — same plugin, same version. The marketplace is named `aspen`, which is what the `@aspen` suffix refers to.
 Updating it picks up whatever is on the default branch, so you do not wait for a release to
 get a fix.
 

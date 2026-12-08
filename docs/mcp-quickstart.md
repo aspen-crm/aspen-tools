@@ -77,7 +77,7 @@ them well. The connector works without it, but Claude guesses more. Install both
 | Where | How |
 |---|---|
 | Claude Code | `/plugin marketplace add aspen-crm/aspen-tools` then `/plugin install aspencrm-ai@aspen` |
-| Cowork | **Customize -> Plugins**, upload [aspencrm-ai-plugin.zip](https://github.com/aspen-crm/aspen-tools/releases/download/aspencrm-ai-latest/aspencrm-ai-plugin.zip) |
+| Cowork | **Customize -> Plugins -> Add marketplace**, `aspen-crm/aspen-tools`, then install **aspencrm-ai** (or upload [aspencrm-ai-plugin.zip](https://github.com/aspen-crm/aspen-tools/releases/download/aspencrm-ai-latest/aspencrm-ai-plugin.zip)) |
 
 ## Step 4 — Check it worked
 

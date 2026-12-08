@@ -15,9 +15,12 @@ Or just follow the steps yourself — they're written for both.
 > - **Every click in settings is theirs.** Adding a connector, signing in and uploading a
 >   plugin happen in their app, not in your tools. Tell them exactly where to click, then
 >   wait for them to say it's done.
+>   Ask, too, whether their instance is on Aspen 26.4.1 or later: on 26.4.1 Step 3 uses the
+>   0.1.6 zip instead of the marketplace.
 > - **Print the URL every single time you name a file or an address.** "Click the link" with
->   no link is a broken instruction. Copy the plugin URL out of Step 3 verbatim into your own
->   message, and spell out their connector URL once you have their instance URL.
+>   no link is a broken instruction. Copy the marketplace name and any zip URL out of Step 3
+>   verbatim into your own message, and spell out their connector URL once you have their
+>   instance URL.
 > - **Never ask for a password, token or API key, and refuse one if it's offered.** Signing
 >   in happens on Aspen's own sign-in page. Nothing secret belongs in a conversation.
 > - **You cannot verify this install yourself.** A conversation's tools are fixed when it
@@ -33,7 +36,7 @@ There are **two pieces**, and you need both:
 | Piece | What it is | Where it goes |
 |---|---|---|
 | **The Aspen connector** — your instance's own MCP server | The tools. Your instance serves them; Claude signs in to it **as you**. Nothing to download. | Settings → Connectors |
-| **The plugin** — `aspencrm-ai-plugin.zip` | The know-how. Skills that teach Claude your instance's grammar and how to change records safely. | Cowork → Customize → Plugins |
+| **The plugin** — `aspencrm-ai`, from the `aspen-crm/aspen-tools` marketplace | The know-how. Skills that teach Claude your instance's grammar and how to change records safely. | Cowork → Customize → Plugins |
 
 The connector without the plugin works, but Claude guesses more. Install both.
 
@@ -89,24 +92,38 @@ exactly what you can see or change in the CRM — no more.
 connectors for the organization. Send them the connector URL and this page; once they've
 added it, you click **Connect** and sign in yourself.
 
-## Step 3 — Install the plugin (`.zip`)
+## Step 3 — Install the plugin (marketplace)
 
-1. Download the plugin:
-   [`aspencrm-ai-plugin.zip`](https://github.com/aspen-crm/aspen-tools/releases/download/aspencrm-ai-latest/aspencrm-ai-plugin.zip)
+1. In Cowork, open **Customize → Plugins** and choose **Add marketplace**.
+2. Enter the marketplace:
 
    ```
-   https://github.com/aspen-crm/aspen-tools/releases/download/aspencrm-ai-latest/aspencrm-ai-plugin.zip
+   aspen-crm/aspen-tools
    ```
 
-   This link always gives you the current version. **Don't unzip it.**
-2. In Cowork, open **Customize → Plugins**. Click **Add → Upload plugin**, and select the
-   zip as it downloaded.
+3. Install **aspencrm-ai** from it.
+4. Optional: turn on **Sync automatically** for that marketplace, so new versions arrive on
+   their own. Otherwise use **Check for updates** on the marketplace now and then.
 
-It installs for you: available in every session, no per-conversation setup.
+It installs for you: available in every session, no per-conversation setup. Because it comes
+from the marketplace, updates reach you there — no re-downloading.
 
-> **Using Claude Code as well?** There the plugin comes from this repository's marketplace
-> instead — `/plugin marketplace add aspen-crm/aspen-tools`, then
-> `/plugin install aspencrm-ai@aspen`. Same plugin, same version; only the delivery differs.
+**Instance still on Aspen 26.4.1?** The marketplace carries the plugin for 26.4.2 and later,
+which 26.4.1 refuses in places. Upload the 0.1.6 zip instead: download
+[`aspencrm-ai-0.1.6.zip`](https://github.com/aspen-crm/aspen-tools/releases/download/aspencrm-ai--v0.1.6/aspencrm-ai-0.1.6.zip)
+(**don't unzip it**), then **Customize → Plugins → Add → Upload plugin**. Switch to the
+marketplace once your instance is upgraded, and remove the uploaded copy first.
+
+```
+https://github.com/aspen-crm/aspen-tools/releases/download/aspencrm-ai--v0.1.6/aspencrm-ai-0.1.6.zip
+```
+
+**Add marketplace not working for you?** Upload the current zip the same way instead:
+[`aspencrm-ai-plugin.zip`](https://github.com/aspen-crm/aspen-tools/releases/download/aspencrm-ai-latest/aspencrm-ai-plugin.zip).
+An uploaded zip does not update itself; repeat the upload to get a new version.
+
+> **Using Claude Code as well?** The same marketplace works there:
+> `/plugin marketplace add aspen-crm/aspen-tools`, then `/plugin install aspencrm-ai@aspen`.
 > If you signed in to Claude Code with the same Claude account, the connector from Step 2 is
 > there already. Otherwise add it with
 > `claude mcp add --transport http aspen <connector URL>` and sign in from `/mcp`.
@@ -157,6 +174,9 @@ larger, Claude will tell you which record and field it is, and you upload it in 
 | Claude can read but says changes are switched off | **Execute API request** is turned off in the connector's tool permissions | Turn it back on, set to ask each time — or leave it off if this connector should only read |
 | Claude sees two sets of Aspen tools | The retired **Aspen Runtime MCP** extension or **aspen-cowork** plugin is still installed | Remove them (see *Coming from the old setup?*) |
 | Tools work, but Claude guesses field names and gets them wrong | The plugin isn't installed | Redo Step 3 |
-| The plugin upload is rejected | The zip was unzipped, or re-zipped after editing | Download [`aspencrm-ai-plugin.zip`](https://github.com/aspen-crm/aspen-tools/releases/download/aspencrm-ai-latest/aspencrm-ai-plugin.zip) again and upload it untouched |
+| The marketplace won't add, or shows no **aspencrm-ai** | A typo, or your plan restricts marketplaces | Enter exactly `aspen-crm/aspen-tools`. If it still fails, ask your Claude org owner, or upload the zip (Step 3) |
+| The plugin is behind the latest version | Updates haven't synced yet | **Check for updates** on the `aspen-crm/aspen-tools` marketplace |
+| Requests are refused with 400/422 that name an unknown field such as `max_results` | The plugin is for 26.4.2 and your instance is on 26.4.1 | Remove it and upload the 0.1.6 zip (Step 3) |
+| The plugin upload is rejected | The zip was unzipped, or re-zipped after editing | Download it again and upload it untouched |
 | An approval prompt you didn't expect | Claude is about to change data | Read it. Approve only what you asked for; declining is always safe |
 | A change went through with no prompt from your app | **Execute API request** is set to always allow | Set it back to ask each time (Step 2.4) |
