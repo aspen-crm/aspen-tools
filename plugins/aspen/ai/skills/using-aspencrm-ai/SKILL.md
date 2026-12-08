@@ -1,6 +1,6 @@
 ---
 name: using-aspencrm-ai
-description: Use when starting any task that reads or writes a customer's Aspen CRM through the instance's hosted MCP (tools summarize_api, search_api_operations, execute_read_only_api_request, execute_api_request) — viewing, searching, reporting on, creating, updating, bulk-updating or deleting records, attaching files, merging contacts. Routes each moment to the right skill and carries the platform grammar the server does not send. No metadata authoring or deployment.
+description: Use when starting any task that reads or writes a customer's Aspen CRM through the instance's hosted MCP (tools summarize_api, search_api_operations, execute_read_only_api_request, execute_api_request) — viewing, searching, reporting on, creating, updating, bulk-updating or deleting records, attaching files, merging or removing contacts. Routes each moment to the right skill and carries the platform grammar the server does not send. No metadata authoring or deployment.
 ---
 
 # Using Aspen CRM (hosted MCP)
@@ -11,7 +11,7 @@ It exposes four tools; the host puts its own prefix in front of them:
 | Tool | What it gives you |
 |---|---|
 | `summarize_api` | Every REST operation the server will run, by tag (`CRM`, `Data`, `Describe`), each with `safe: true/false`. Start here when you need a path. |
-| `search_api_operations` | The operations matching plain words (`"update records"`), best first, plus one OpenAPI document defining exactly those — their request body schemas. `tag` narrows it. |
+| `search_api_operations` | The operations matching plain words (`"update records"`), best first, plus one OpenAPI document defining exactly those — their request body schemas. `tag` narrows it; `limit` is 1–10, default 3. |
 | `execute_read_only_api_request` | Runs **one** `safe` operation as the signed-in user — every describe, query, count and search. It refuses anything else. |
 | `execute_api_request` | Runs **one** operation of any kind as the signed-in user. The only tool that changes data. |
 
@@ -38,6 +38,7 @@ The two take the same arguments and return the same result.
   It refuses a write ("…is not safe, so execute_read_only_api_request does not run it").
 - **Write with `execute_api_request`**, and only after the user's yes (below). Never send a
   read through it.
+- Only operations `summarize_api` lists run; a path matching none is refused (account/auth and devtools endpoints are not served).
 - `path` is concrete and starts at the API root. `/api/v24.3` is the root these skills use;
   if the instance refuses a path, take the root from `summarize_api` and use that.
 - `body` is a JSON value for a JSON operation, a string for `text/*`, and a base64 string for
@@ -47,23 +48,38 @@ The two take the same arguments and return the same result.
 - **Unsure of a body?** `search_api_operations` and read its schema. Request bodies are
   `additionalProperties: false` throughout, so an invented key is a rejection, not a no-op.
 
-**The result** is `{status, request_id, headers, body, truncated}`:
+## Reading the result
 
-- `status` is the HTTP status. **A 200 can still be a failure** — the platform answers most
-  rejections with HTTP 200 and `body.status: "FAILURE"`. Read `body.status` (`SUCCESS`,
-  `WARNING`, `FAILURE`, `EXCEPTION`) every time; a query with a misspelled field "returns" a
-  200 with no rows if you only look at `status`.
-- **A body the platform can't parse is refused before it runs** — HTTP 400 or 422, with
-  `body.failures[]` and no `body.status`, and some hosts show it as a tool error. Nothing was
-  written; read `detail`, fix the request, and send it again.
-- A failure carries `body.failures[]`, each `{error_type, subtype, detail, display_detail,
-  context}`. `detail` usually names the fix ("Select merge_source_p itself"); `context` names
-  the clause and token for a query.
-- A batch write (create, update, delete) answers **per row** in `body.data[]` — each
-  `{id, status, failures?, warnings?}`. Rows are independent; see `records`.
+The result is `{status, outcome, items, request_id, headers, body, truncated}`.
+
+- **`outcome` is the verdict** — route on it first:
+  - `succeeded` — the call did what it asked (HTTP 2xx).
+  - `partial` — a batch where some items landed and some didn't (HTTP 207). `items` counts
+    them (`{succeeded, failed}`); each `body.data[i]` says which. The host shows it as a
+    **tool error**, though the landed items are written.
+  - `failed` — nothing you asked for happened, or every item of a batch failed. Also a
+    **tool error**, and the result is still all there: read `body.failures[]`, or each
+    item's `failures[]` in a batch.
+- **A read answers with the data itself**, no status field: `/data/query` →
+  `{columns, rows, has_more}`, `/data/count` → `{count, has_more}`, the searches,
+  identifiers, activity feed and audit → `{data, has_more}`. `has_more: true` means more
+  matched than came back.
+- **A batch** — create, update, delete, describe, merge, unmerge, inactivate, reactivate,
+  remove — answers `{status, data}`: `status` is the worst item (`SUCCESS`, `WARNING`,
+  `FAILURE`), and each `body.data[i]` carries its own `status` with `failures[]` or
+  `warnings[]`. HTTP is 200 only when every item is `SUCCESS`; warnings or failures make it
+  207. An item that fails is not written and the rest commit together in one transaction. A
+  failure of the request itself (a trigger error, a concurrent write of the same unique
+  value, a delete past its cascade limits) is a 4xx `{failures}` with nothing written.
+- **A refused request** is a 4xx or 5xx whose body is `{failures: [...]}`, each
+  `{error_type, subtype, detail, display_detail, context}`. 400 or 422 is the request itself
+  (a bad query, an unknown key, a wrong value type, a batch a trigger rolled back); 401 the
+  session; 403 permission; 404 an unknown object or record; 5xx the platform. `detail`
+  usually names the fix; `context` names the clause and token for a query.
 - `truncated: true` means the body was cut at 64 KB and arrives as a cut-off string, not JSON.
   **Never treat a truncated body as the whole answer** — select fewer fields, lower the
-  `LIMIT`, or describe one object at a time.
+  `LIMIT`, or describe one object at a time. `outcome` and `items` are read from the whole
+  response, so they stay true when the body is cut.
 - `request_id` is the platform's trace id. Quote it when you report a platform-side error.
 
 A request is capped at **256 KB** in all, body included. That bounds a batch and an upload.
@@ -73,13 +89,15 @@ A request is capped at **256 KB** in all, body included. That bounds a batch and
 - **Namespaces.** Every object and field name carries a suffix: `_p` platform (a record id is
   always **`id_p`**), `_c` this customer's own. `account_p`, never `account`; `amount_c`, never
   `amount`. A bare name fails as an unknown field.
-- **Write values are JSON strings.** In a create/update body every field value is a string —
-  `"1"` not `1`, `"true"` not `true`, an id as its text. A JSON number or boolean is refused
-  ("invalid type: number, expected a string"). `null` clears a field.
+- **Write values are JSON strings** — `"1"` not `1`, an id as its text — and a **checkbox
+  takes a JSON boolean** (`true`). A JSON number is refused as a wrong value type. `null` clears a field, except a checkbox, which refuses `null`.
 - **AQL literals are the other way round.** In a `WHERE` clause, checkbox, number, percentage
   and currency values are **unquoted** (`is_active_c = true`, `amount_c > 500`); everything
   else is quoted. The `query-report` skill has the grammar.
-- **Reads come back as strings.** `"50000.00"`, `"true"`. Parse before you do arithmetic.
+- **Reads come back as strings**, except checkbox cells, which are JSON booleans:
+  `"50000.00"`, `true`. Parse before you do arithmetic.
+- **A paged read's body takes `max_results`** (and `start_index` where the operation pages);
+  `limit` and `offset` are unknown keys there. AQL keeps its own `LIMIT` and `OFFSET`.
 - **Picklist values are item names** (`usd_p`, `closed_won_c`); show the user the item's
   **label** from the picklist describe, never a name you prettified yourself.
 - **Constraints are metadata, never a value.** A field's length (`max-length`), type,
@@ -93,12 +111,12 @@ The server runs whatever reaches `execute_api_request` at once, as the signed-in
 **no approval step of its own**. The host may ask before the call, but the user may have set
 the tool to always run, and a host's prompt shows raw JSON at best. **Your confirmation is
 the gate.** Every operation `summarize_api` marks `safe: false` — create, update, delete,
-upload, merge, unmerge — waits for it.
+upload, merge, unmerge, inactivate, reactivate, remove — waits for it.
 
 - **Required:** before every `execute_api_request` call, say plainly what will change and get
   an explicit **yes in the conversation**. One record: the values, or the diff against the
   current record, and any layout caveat (`records`). Several: the rule, the exact count, the
-  change and a sample. A delete: that it is permanent. A merge: the pair.
+  change and a sample. A delete: that it is permanent and acts on records that reference it (cascade or cleared). A merge: the pair.
 - **The request is not the yes.** "Update these to Closed" asks for a change; the yes confirms
   what it resolved to — the records, the values and the count you showed.
 - **Send exactly what was confirmed.** A changed request — another field, more rows, a
@@ -144,8 +162,8 @@ user; anything written is attributed to that user, not to the host account.
 | "What objects exist? What are this object's fields, layouts, list views? A picklist's values?" | `explore` |
 | Reading records (list, get one, search, related, a record's activity) or writing one + proving it | `records` |
 | The same change across up to 100 records, or deleting a few | `records` (bulk) |
-| A question about records: a filtered list, a count, a total or average, a group-by sum ("pipeline by stage") | `query-report` |
-| Merging duplicate contacts, finding duplicates, or unmerging (contacts only) | `contact-merge` |
+| A question about records: a filtered list, a count, a total or average, a group-by sum ("pipeline by stage"), a trend by month or quarter | `query-report` |
+| Merging duplicate contacts, finding duplicates, unmerging, or inactivating, reactivating or removing a contact | `contact-merge` |
 | Uploading or attaching a file to a record, or reading one back | `files` |
 | More than 100 rows, creating many records, a delete across many, or a load from a file | `bulk-data` |
 | "What does our <domain> model look like?" — a read-only sweep across objects | `schema-explorer` |
@@ -156,24 +174,26 @@ user; anything written is attributed to that user, not to the host account.
   the model is customer-authored and changes under you.
 - **Take the model as given — don't critique it.** Its fields, types and oddities are the
   customer's; relay them. Judging or changing the model is the `aspen-code` lane.
-- **Route on `body.status` and `error_type`, not on prose.** Read `detail` for the fix.
-- **A merge is not a records write.** `merged_into_p` and `contact_merge_p` reject direct
-  writes; `contact-merge` uses the merge endpoints.
+- **Route on `outcome`, then `error_type`, not on prose.** Read `detail` for the fix.
+- **A contact's status is not a records write.** `status_p`, `merged_into_p` and
+  `contact_merge_p` change only through the merge, unmerge, inactivate, reactivate and remove
+  endpoints (`contact-merge`).
 
 ## Red flags — STOP
 
 | Thought | Reality |
 |---------|---------|
 | "I'll guess the field name" | It carries a suffix. Describe returns the real names in one call. |
-| "HTTP 200, so it worked" | Read `body.status`. Most rejections are HTTP 200 with `FAILURE`. |
-| "The query came back empty, so there are none" | Check `body.status` first — a bad field name is a `FAILURE`, not zero rows. |
-| "I'll send `1` / `true` in the body" | Strings: `"1"`, `"true"`. And unquoted in a `WHERE` clause. |
+| "HTTP 2xx, so every row landed" | A 207 means some item warned or failed (`partial` only if some also succeeded). Read `outcome` and each `body.data[i].status`. |
+| "The tool errored, so there's nothing to read" | A `failed` result still carries its `failures[]`. Read `detail`, fix, resend. |
+| "I'll send `1` in the body" | `"1"`. Only a checkbox takes a bare `true`/`false`. And unquoted in a `WHERE` clause. |
+| "`"limit": 10` on the search" | Request bodies take `max_results`. `limit` is refused as an unknown key. |
 | "The host will ask them, so I can just send it" | The server asks nobody and the host may not either. Get the yes in the conversation first. |
 | "They said yes to the first one, so this one's fine" | A yes covers the request it answered. Ask again. |
 | "I'll read it through `execute_api_request`" | Reads go through `execute_read_only_api_request`. |
 | "The user declined, I'll try a smaller version" | A no is a no. Ask. |
 | "40 records — I'll call update 40 times" | One `PATCH` of up to 100 rows, one yes in the conversation. `records`. |
-| "I'll delete it to clean up" | Hard delete, no undo. Explicit yes first; prefer an update that neutralises it. |
+| "I'll delete it to clean up" | Hard delete, no undo; referencing records cascade or clear. Explicit yes first; prefer an update that neutralises it. |
 | "I'll link them to the record" | There are no links. Name the record and its `id_p`. |
 | "Paste your API key and I'll fix the connection" | Never. The user reconnects the connector. |
 | "`truncated: true`, but the rows I got look fine" | They're a fragment. Narrow and re-ask. |

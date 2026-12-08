@@ -17,19 +17,28 @@ Rules:
 - Structure comes from **Describe**. Query data only when the question needs a real value.
 
 Method:
-1. Start from the catalog: `POST /api/v24.3/describe/identifiers/object_p {}` (filter by
-   `name` when the question names objects). If `has_more_rows` is true, say the catalog was
-   capped and scope to the domain in the question.
+1. Start from the catalog: `POST /api/v24.3/describe/identifiers/object_p {}` — rows are
+   `{name, label}`; narrow with `{"filter": {"name": ["account_p", …]}}` when the question names
+   objects (`max_results` goes up to 5000, the default). If `has_more` is true, say the catalog
+   was capped and scope to the domain in the question; there are no page cursors.
 2. Resolve the in-scope objects in batches:
-   `POST /api/v24.3/describe/object_p {"data": [{"name": "…"}, …], "filter_inactive": true}`
-   → `body.supplemental.variants[].fields[]`. A lookup's `relationship`, a polyid's
-   `allowed-objects`, and the object's `included-polyids` are the edges of the map. Resolve
-   picklists (`/describe/picklist_p`) only when the question turns on their values.
+   `POST /api/v24.3/describe/object_p {"data": [{"name": "…"}, …]}` (at most 500 entries, but
+   the response body is cut at 64 KiB — `truncated: true`, and a cut body arrives as a string —
+   so batch a few dozen objects, fewer for wide ones)
+   → `body.supplemental.variants[].fields[]`. Check each `body.data[i].status`: one entry can
+   fail while the rest succeed (`outcome: partial`); `variant-index` points into `variants`.
+   The edges of the map are an `id` field with subtype `lookup` or `parent` (its `relationship`
+   is the target object, `deletion-strategy` what deleting the target does), a `polyid` field's
+   `allowed-objects`, and the object's `included-polyids` (`{object, field}` polyids elsewhere
+   that can point at it). Fields with `importance` `key` or `major` are the ones worth naming.
+   Resolve picklists (`/describe/picklist_p`) only when the question turns on their values.
 3. Layouts, list views and tabs only when the question is about the screens — otherwise leave
    them out; they turn a map into a dump.
-4. If the question needs data shape, a few **narrow** queries — a `ROWCOUNT`, or a grouped
-   `SELECT` with a small `LIMIT`. Never an unbounded scan. Check `body.status` and `truncated`
-   on every result.
+4. If the question needs data shape, a few **narrow** queries — `ROWCOUNT FROM … [WHERE …]`
+   (`{count, has_more}`; the count stops at 10000), or a grouped `SELECT … LIMIT n` (`LIMIT`
+   is required, at most 1000; a function projection needs an alias; the answer is
+   `{columns, rows, has_more}`). Never an unbounded scan. Check `outcome`, `truncated` and
+   `has_more` on every result.
 5. Return a structured map: objects → key fields → relationships and picklists that matter,
    plus a one-line answer. Omit everything irrelevant.
 

@@ -15,13 +15,23 @@ const skills = readdirSync(skillsDir, { withFileTypes: true })
 const agents = readdirSync(join(root, 'agents'))
   .map((name) => ({ dir: `agents/${name}`, text: readFileSync(join(root, 'agents', name), 'utf8') }));
 
-// `summarize_api` on a live instance, 2026-10-07; unchanged on 2026-10-13. Refresh it when the
-// server's catalog moves.
+// The operations the 26.4.2 hosted MCP serves: x-platform release/26.4.2's OpenAPI tree
+// (app/server/openapi/v24.3/public/paths, 071600e50e, 2026-12-07) less /auth, /devtools and /downloads,
+// which the server does not run. Refresh this when the server's catalog moves.
 const OPERATIONS = `
 POST /crm/contact/duplicates/search
-POST /crm/contact/roles/for-record
+POST /crm/inactivate/contact_p
 POST /crm/merge/contact_p
+POST /crm/miner-digest/batch
+POST /crm/miner-digest/disable
+POST /crm/miner-digest/enable
+GET /crm/miner-integration
+POST /crm/miner-integration/activate
+POST /crm/miner-integration/deactivate
+POST /crm/miner-integration/verify
 POST /crm/miner-sync/batch
+POST /crm/reactivate/contact_p
+POST /crm/remove/contact_p
 POST /crm/unmerge/contact_p
 POST /data/activity-feed
 POST /data/activity-feed/count
@@ -40,28 +50,28 @@ POST /data/search/case_p
 POST /data/search/contact_p
 POST /data/search/lead_p
 POST /data/search/opportunity_p
-POST /data/search/team_p
 DELETE /data/{object_name}
 PATCH /data/{object_name}
 POST /data/{object_name}
 POST /describe/config_p
-GET /describe/me
 POST /describe/layout_p
-POST /describe/lifecycle_p.state_p
+POST /describe/layout_section_p
 POST /describe/list_view_p
+GET /describe/me
 POST /describe/object_p
 POST /describe/picklist_p
 POST /describe/record/layout_p
 POST /describe/record/object_p
 POST /describe/tab_collection_p
 POST /describe/tab_p
+POST /describe/ui_route_override_p
+POST /describe/ui_route_p
 `.trim().split('\n').map((line) => {
   const [method, path] = line.split(' ');
   return { method, segments: path.split('/').slice(1) };
 });
-for (const component of ['codefile_p', 'config_p', 'config_var_p', 'field_p', 'layout_p', 'lifecycle_p',
-  'list_view_p', 'object_p', 'object_type_p', 'permission_set_p', 'picklist_filter_p', 'picklist_p',
-  'queue_p', 'search_config_p', 'security_profile_p', 'state_type_p', 'tab_collection_p', 'tab_p']) {
+for (const component of ['config_var_p', 'layout_p', 'layout_section_p', 'list_view_p', 'object_p',
+  'object_type_p', 'picklist_p', 'tab_collection_p', 'tab_p', 'ui_route_override_p', 'ui_route_p']) {
   OPERATIONS.push({ method: 'POST', segments: ['describe', 'identifiers', component] });
 }
 
@@ -119,5 +129,31 @@ test('the router names all four server tools', () => {
   const router = skills.find((s) => s.dir === 'using-aspencrm-ai').text;
   for (const tool of ['summarize_api', 'search_api_operations', 'execute_read_only_api_request', 'execute_api_request']) {
     assert.match(router, new RegExp('`' + tool + '`'), `the router never names ${tool}`);
+  }
+});
+
+test('no skill teaches a request or response shape 26.4.2 replaced', () => {
+  // 26.4.2 dropped filter_inactive from describe bodies except picklist_p's, renamed request-body limit/offset to
+  // max_results/start_index, made TODAY take a time zone, renamed describe/me's fields, and
+  // answers reads with has_more. Request bodies refuse unknown keys, so each of these is a
+  // failed call.
+  const replaced = [
+    [/filter_inactive/, 'filter_inactive outside a picklist describe'],
+    [/TODAY\(\)/, 'TODAY() without a time zone'],
+    [/"(limit|offset)":\s*\d/, 'a limit/offset request field'],
+    [/\bsecurity_profile\b|\buser_id\b/, "describe/me's old fields"],
+    [/HAS_CHILDREN/, 'the HAS_CHILDREN merge failure'],
+    [/body\.status`? \(`SUCCESS`|Read `body\.status`/, 'body.status as the read verdict'],
+  ];
+  for (const { dir, text: whole } of [...skills, ...agents]) {
+    // A red-flag row quotes the wrong thought on purpose; the reality column is checked.
+    const text = whole.split('\n').map((line) => line.replace(/^\| "[^|]*\|/, '|')).join('\n');
+    // picklist_p keeps filter_inactive (DescribePicklistRequest); every other describe dropped it,
+    // so the picklist section is the one place it may appear.
+    const checked = text.replace(/^## A picklist's values[\s\S]*?(?=^## )/m, '');
+    for (const [pattern, what] of replaced) {
+      assert.doesNotMatch(checked, pattern, `${dir} still teaches ${what}`);
+    }
+    assert.doesNotMatch(text, /has_more_rows/, `${dir} still reads has_more_rows`);
   }
 });
