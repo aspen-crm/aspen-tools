@@ -81,12 +81,15 @@ not change when a plugin is added or renamed.
 That means a change to `plugins/aspen/ai/` is live for anyone adding or
 updating the marketplace as soon as it lands on the default branch.
 
-### `aspencrm-ai` also ships as a zip, and that one IS the delivery
+### `aspencrm-ai` also ships as a zip
 
-Cowork installs a plugin by **uploading a zip** in Customize -> Plugins. It has
-no `/plugin` command, and pointing it at the marketplace has not worked in
-practice. So `aspencrm-ai` is published as a release asset as well, and for a
-Cowork user that asset -- not the default branch -- is what they run.
+Cowork can now add this repository as a marketplace (Customize -> Plugins -> Add
+marketplace, `aspen-crm/aspen-tools`), and `docs/installing-for-cowork.md` sends
+users there: they then run the default branch and get updates through it. The
+zip stays the fallback -- for a Cowork that can't add the marketplace, and for an
+instance on an older platform release pinned to an earlier version -- so
+`aspencrm-ai` is still published as a release asset, and an uploaded copy is
+what that user runs until they upload again.
 
 Build it from the plugin directory; never assemble one by hand:
 
