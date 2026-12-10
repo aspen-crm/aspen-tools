@@ -73,11 +73,14 @@ and confirm the list once for all of them.
 
 Do the step that triggers platform or customer recalculation **first**, then re-read, then fix
 what is left. Both platform triggers (setting `contact_p.owner_p` maintains `contact_owner_p`
-— note `contact_rel_p` follow sync only runs on single-row requests, not bulk — an address
-write repoints `account_p.location_p`, and a stage change writes stage-history rows) and
-customer Rust triggers (`aspen-code` rollups, state-machine transition guards, `after_*`
-cascades) maintain or validate derived state — so a batch built from a stale snapshot or
-skipping intermediate states can fight them.
+— note `contact_rel_p` follow sync only runs on single-row requests, not bulk — setting
+`primary_account_p`, `primary_contact_p`, an opportunity's customer, or `owner_p` auto-creates
+blank `contact_role_p`/`team_role_p` rows, an address write repoints `account_p.location_p`,
+and a stage change writes stage-history rows) and customer Rust triggers (`aspen-code` rollups,
+state-machine transition guards, `after_*` cascades) maintain or validate derived state — so a
+batch built from a stale snapshot or skipping intermediate states can fight them. When loading
+`contact_role_p` or `team_role_p` assignments after linking records, query existing pairs first
+and split them into `PATCH` (existing rows) vs `POST` (new pairs).
 
 Delete **children before parents**, and break reference cycles first (clear the lookup on one
 side). `deletion-strategy` on the child's reference field decides: `block` refuses the parent's
@@ -108,6 +111,7 @@ well-connected parents smaller.
 | A polyid or currency write doesn't stick | Both are sets: polyid id **and** its object-type field; currency amount **and** its code — never the converted amount. A currency with no current exchange rate is refused. |
 | A picklist value is refused | `INVALID_PICKLIST_ITEM`: the body takes the item **name** (`closed_won_c`), not the label the spreadsheet shows, and the item must be active. |
 | A contact update, or a record pointing at a contact, is refused | The contact is Inactive (reactivate it) or Merged (write to the survivor named in the message); only the system edits or accepts references to those. Check `status_p`. |
+| `DUPLICATE_DATA` on `contact_role_chk_p` or `team_role_chk_p` | One row per `(contact_p, what_p)` / `(team_p, what_p)` pair; primary pointers and owners auto-create blank (`role_p` null) rows. Query existing rows and `PATCH` them instead of `POST`ing. |
 | The request is refused as too large | The tool call itself is capped at 256 KB: fewer rows per chunk. Long text and wide rows reach it before 100 rows do. |
 
 ## Non-negotiables
