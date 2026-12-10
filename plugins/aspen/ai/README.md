@@ -45,7 +45,7 @@ Start a new conversation after adding either piece: a conversation's tools and s
 fixed when it starts.
 
 **What the client must support.** The server speaks MCP protocol revisions 2026-07-28 and
-2025-11-25, and refuses older handshakes. It asks nobody before a write: `execute_api_request` runs any
+2025-11-25, and refuses requests on older protocol revisions. It asks nobody before a write: `execute_api_request` runs any
 operation at once, and it is annotated destructive, so a host that honors annotations asks
 before each call. **Keep that tool on "ask" in the connector's permissions** — or switch it
 off where the connector should only read. `execute_read_only_api_request` runs only `safe`

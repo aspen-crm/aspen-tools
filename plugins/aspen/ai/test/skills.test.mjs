@@ -16,7 +16,7 @@ const agents = readdirSync(join(root, 'agents'))
   .map((name) => ({ dir: `agents/${name}`, text: readFileSync(join(root, 'agents', name), 'utf8') }));
 
 // The operations the 26.4.2 hosted MCP serves: x-platform release/26.4.2's OpenAPI tree
-// (app/server/openapi/v24.3/public/paths, 071600e50e, 2026-12-07) less /auth, /devtools and /downloads,
+// (app/server/openapi/v24.3/public/paths, 08ce7a83d1, 2026-12-09) less /auth, /devtools and /downloads,
 // which the server does not run. Refresh this when the server's catalog moves.
 const OPERATIONS = `
 POST /crm/contact/duplicates/search
@@ -155,5 +155,11 @@ test('no skill teaches a request or response shape 26.4.2 replaced', () => {
       assert.doesNotMatch(checked, pattern, `${dir} still teaches ${what}`);
     }
     assert.doesNotMatch(text, /has_more_rows/, `${dir} still reads has_more_rows`);
+  }
+});
+
+test('no skill mentions the _a namespace', () => {
+  for (const { dir, text } of [...skills, ...agents]) {
+    assert.doesNotMatch(text, /(?:^|[^a-zA-Z0-9_])_a\b|\b[a-z0-9]+_a\b/, `${dir} mentions _a namespace`);
   }
 });

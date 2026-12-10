@@ -15,6 +15,8 @@ Rules:
   `PATCH`, a `DELETE`, a create, an upload, a merge or an unmerge.
 - Everything you can see is permission-scoped to the signed-in user.
 - Structure comes from **Describe**. Query data only when the question needs a real value.
+- Describe does not expose customer server code (`codefile_p`: Rust triggers and custom Web
+  APIs), so note in your map when custom automation or validation may exist beyond the schema.
 
 Method:
 1. Start from the catalog: `POST /api/v24.3/describe/identifiers/object_p {}` — rows are
@@ -31,9 +33,16 @@ Method:
    is the target object, `deletion-strategy` what deleting the target does), a `polyid` field's
    `allowed-objects`, and the object's `included-polyids` (`{object, field}` polyids elsewhere
    that can point at it). Fields with `importance` `key` or `major` are the ones worth naming.
-   Resolve picklists (`/describe/picklist_p`) only when the question turns on their values.
-3. Layouts, list views and tabs only when the question is about the screens — otherwise leave
-   them out; they turn a map into a dump.
+   When `uses-object-types` is true, list `/describe/identifiers/object_type_p` and resolve the
+   active types so the map reflects customer record types, per-type field subsets and narrowed
+   polyids. Resolve picklists (`/describe/picklist_p`, passing `object-type` + `field` where
+   record types exist) or `/describe/config_p` (`sysconfig_p`) only when the question turns on
+   them.
+3. Layouts, list views, tabs (`/describe/tab_p`, including each object tab's `list-views[]`),
+   custom sections (`/describe/identifiers/layout_section_p`), custom UI routes
+   (`/describe/identifiers/ui_route_p`) and route overrides (`/describe/identifiers/ui_route_override_p`,
+   `/describe/ui_route_override_p`) only when the question is about the screens — otherwise
+   leave them out; they turn a map into a dump.
 4. If the question needs data shape, a few **narrow** queries — `ROWCOUNT FROM … [WHERE …]`
    (`{count, has_more}`; the count stops at 10000), or a grouped `SELECT … LIMIT n` (`LIMIT`
    is required, at most 1000; a function projection needs an alias; the answer is

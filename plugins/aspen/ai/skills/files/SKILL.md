@@ -27,8 +27,11 @@ binary file goes as base64, which is a third larger. So:
 
 - **A binary file (PDF, image, spreadsheet) up to about 180 KB** fits. Every byte of it passes
   through your own output, so keep to files that are genuinely small.
-- **A text file** (`text/csv`, `text/plain`, XML) goes as a plain string, no base64 — up to
-  about 250 KB.
+- **A text or XML file** (`text/csv`, `text/plain`, `application/xml`) goes as a plain string,
+  no base64 — up to about 250 KB. An **`application/json`** (`*+json`) file goes as a JSON
+  value, not a base64 string (and downloads back as a parsed JSON value unless truncated).
+- **`content_type` is required on upload** — `/data/files` accepts `*/*`, so omitting
+  `content_type` is refused rather than defaulting to JSON.
 - **Anything larger cannot be uploaded from here.** Say so plainly and hand it to the user:
   they open the record in the app and upload the file to that field. You can still create or
   update the record around it.
@@ -46,9 +49,12 @@ user mentions but you cannot read is a question for the user, not a guess.
 3. **Check the size** against the limits above, then **show the plan**: file (name, size,
    content type) → target (object, record, field), and that **setting the field replaces the
    file it holds now**. **Required:** wait for the user's yes before uploading.
-4. **Upload.** `Aspen-Filename` is the original name, **percent-encoded** (`%20` for a space)
-   at most 200 characters (the `file_p` name field's length) and free of control characters and text-direction overrides; `content_type` is the file's own MIME type (`application/pdf`, `image/png`, `text/csv`) —
-   it is stored and replayed on download. `outcome: succeeded` and `body.id` — the file id.
+4. **Upload.** `Aspen-Filename` is the original name, **percent-encoded** (`%20` for a space),
+   at most 200 characters (with extension at most 32 characters — check before sending, as over-limit
+   names fail with HTTP 500 *after* storing the file) and free of control characters, bidi
+   overrides and bidi isolates; `content_type` is required and carries the file's own MIME type
+   (`application/pdf`, `image/png`, `text/csv`, `application/json`) — it is stored and replayed
+   on download. `outcome: succeeded` and `body.id` — the file id.
 5. **Set the field** with a `PATCH` (records), value the file id as a string.
 6. **Prove it.** `SELECT <file field> FROM <object> WHERE id_p = '<id>' LIMIT 1` must return
    the file id. Name the record; there is no link to give.
@@ -61,16 +67,25 @@ without it — upload first, then create with the field set to the id. Optional:
 
 **"Attach this to the opportunity" with no file field on it:** the platform's **`attachment_p`**
 carries a file *for* another record. **Whether a record can take one** is on the parent's
-describe: its `included-polyids` lists `{"object": "attachment_p", "field": "what_p"}`. No
-entry means there is no attachment route for that object, so say so. Its layout's
-`attachment_list` section is where the page shows them; without one, the attachment is stored
-but not on the record page (`records`, *Will they see it?*).
+describe: its `included-polyids` lists `{"object": "attachment_p", "field": "what_p"}` (among
+standard objects, `case_p`, `lead_p` and `opportunity_p` ship with it — `account_p` and
+`contact_p` do not — and customers can add it to `_c` objects). No entry means there is no
+attachment route for that object, so say so. Its layout's `attachment_list` section is where
+the page shows them; without one, the attachment is stored but not on the record page
+(`records`, *Will they see it?*).
 
 Describe `attachment_p` fresh; it typically has `name_p` (required), **`content_p`** (the file
 field, required), `what_p` — a polyid to the parent, so set it **and** `whaton_p` to the
-parent's object — `version_p` (required; send the string `"1"`), and an optional `type_p`
-picklist. **Omit `original_version_p`** even though describe marks it required: the instance
-fills it. Upload first, then create the `attachment_p` with `content_p` set to the file id.
+parent's object — and an optional `type_p` picklist (object-dependent: its active items'
+`parent-objects` must match `whaton_p`, and customers can add `_c` types). **Omit
+`original_version_p` and `version_p`** (and `is_latest_p`) even though describe marks them
+required: the platform fills them automatically. Upload first, then create the `attachment_p`
+with `content_p` set to the file id. Creating another `attachment_p` with the same `(name_p,
+what_p)` creates a new version (`version_p + 1`), unless the bytes match the latest version's
+SHA-256 (`ATTACHMENT_CONTENT_UNCHANGED`), and two rows with the same `(name_p, what_p)` in one
+batch fail the whole batch. To delete an attachment family, delete its `original_version_p`
+record (which cascades all versions) — deleting a non-original version is refused
+(`ATTACHMENT_NON_ORIGINAL_VERSION_CANNOT_BE_DELETED`).
 
 **An upload with no target** is fine: hand the user the file id and say it is the only handle.
 The `file_p` record cannot be queried, so the id lives in your report and in whichever field
@@ -79,10 +94,10 @@ holds it.
 ## Reading a file back
 
 `GET /data/files/<id>` returns the file once a record references it. A binary body arrives as
-**base64**; a text body as a string. Responses are cut at 64 KB: a binary body cut short comes
-back as `null` with `truncated: true` — you cannot read that file here, so say so; a text body
-cut short is a partial file, never the whole one. The file id comes from the record's file
-field.
+**base64**; a text or XML body as a string; an `application/json` body as a parsed JSON value.
+Responses are cut at 64 KB: a binary body cut short comes back as `null` with `truncated: true`
+— you cannot read that file here, so say so; a text or JSON body cut short arrives as a partial
+string, never the whole file. The file id comes from the record's file field.
 
 ## Errors
 

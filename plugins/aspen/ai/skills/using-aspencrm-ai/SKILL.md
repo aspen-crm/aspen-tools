@@ -16,7 +16,8 @@ It exposes four tools; the host puts its own prefix in front of them:
 | `execute_api_request` | Runs **one** operation of any kind as the signed-in user. The only tool that changes data. |
 
 Everything you can see is already permission-scoped to that user. There is **no metadata
-authoring, deploy or promote here** — changing the model is the `aspen-code` plugin's lane.
+authoring, custom code/UI, deploy or promote here** — changing the model, triggers, custom pages
+or layouts is the `aspen-code` plugin's lane.
 
 ## The rule
 
@@ -38,11 +39,12 @@ The two take the same arguments and return the same result.
   It refuses a write ("…is not safe, so execute_read_only_api_request does not run it").
 - **Write with `execute_api_request`**, and only after the user's yes (below). Never send a
   read through it.
-- Only operations `summarize_api` lists run; a path matching none is refused (account/auth and devtools endpoints are not served).
+- Only operations `summarize_api` lists run; a path matching none is refused (account/auth, devtools, downloads and customer custom Web APIs are not served).
 - `path` is concrete and starts at the API root. `/api/v24.3` is the root these skills use;
   if the instance refuses a path, take the root from `summarize_api` and use that.
-- `body` is a JSON value for a JSON operation, a string for `text/*`, and a base64 string for
-  anything binary (the `files` skill). `content_type` defaults to JSON.
+- `body` is a JSON value for a JSON operation, a string for `text/*` or XML, and a base64 string
+  for anything binary (the `files` skill). `content_type` defaults to JSON when the operation
+  takes JSON; on `*/*` uploads you must name it.
 - `headers` carries only header parameters the operation declares (`Aspen-Filename` on an
   upload). `query` carries query-string parameters.
 - **Unsure of a body?** `search_api_operations` and read its schema. Request bodies are
@@ -61,21 +63,25 @@ The result is `{status, outcome, items, request_id, headers, body, truncated}`.
     **tool error**, and the result is still all there: read `body.failures[]`, or each
     item's `failures[]` in a batch.
 - **A read answers with the data itself**, no status field: `/data/query` →
-  `{columns, rows, has_more}`, `/data/count` → `{count, has_more}`, the searches,
-  identifiers, activity feed and audit → `{data, has_more}`. `has_more: true` means more
-  matched than came back.
+  `{columns, rows, has_more}`, `/data/count` and `/data/audit/count` → `{count, has_more}`,
+  `/data/activity-feed/count` → `{total, has_more, counts}`, `/crm/contact/duplicates/search` →
+  `{data: {candidates}}`, and the searches, identifiers, activity feed, engaged contacts,
+  instant search and audit query → `{data, has_more}`. `has_more: true` means more matched than
+  came back.
 - **A batch** — create, update, delete, describe, merge, unmerge, inactivate, reactivate,
   remove — answers `{status, data}`: `status` is the worst item (`SUCCESS`, `WARNING`,
   `FAILURE`), and each `body.data[i]` carries its own `status` with `failures[]` or
   `warnings[]`. HTTP is 200 only when every item is `SUCCESS`; warnings or failures make it
-  207. An item that fails is not written and the rest commit together in one transaction. A
-  failure of the request itself (a trigger error, a concurrent write of the same unique
-  value, a delete past its cascade limits) is a 4xx `{failures}` with nothing written.
+  207. An item that fails validation — including a customer before-trigger rule — is not written
+  and the rest commit together in one transaction. A failure of the request itself (an unhandled
+  or after-trigger error, a concurrent write of the same unique value, a delete past its cascade
+  limits) is a 4xx `{failures}` with nothing written.
 - **A refused request** is a 4xx or 5xx whose body is `{failures: [...]}`, each
-  `{error_type, subtype, detail, display_detail, context}`. 400 or 422 is the request itself
-  (a bad query, an unknown key, a wrong value type, a batch a trigger rolled back); 401 the
-  session; 403 permission; 404 an unknown object or record; 5xx the platform. `detail`
-  usually names the fix; `context` names the clause and token for a query.
+  `{error_type, subtype, detail, display_detail, context}`. 400 is malformed JSON; 422 is the
+  request itself (a bad query, an unknown key, a wrong value type, a batch a trigger rolled
+  back); 401 the session; 403 permission on admin-gated endpoints (data CRUD permission
+  refusals arrive in 207/422 failures); 404 an unknown object or record; 5xx the platform.
+  `detail` usually names the fix; `context` names the clause and token for a query.
 - `truncated: true` means the body was cut at 64 KB and arrives as a cut-off string, not JSON.
   **Never treat a truncated body as the whole answer** — select fewer fields, lower the
   `LIMIT`, or describe one object at a time. `outcome` and `items` are read from the whole
@@ -172,8 +178,9 @@ user; anything written is attributed to that user, not to the host account.
 
 - **Describe before you read or write**, and describe **fresh immediately before a write** —
   the model is customer-authored and changes under you.
-- **Take the model as given — don't critique it.** Its fields, types and oddities are the
-  customer's; relay them. Judging or changing the model is the `aspen-code` lane.
+- **Take the model as given — don't critique it.** Its fields, types, triggers and oddities are
+  the customer's; relay them. Judging or changing the model, triggers or custom UI is the
+  `aspen-code` lane.
 - **Route on `outcome`, then `error_type`, not on prose.** Read `detail` for the fix.
 - **A contact's status is not a records write.** `status_p`, `merged_into_p` and
   `contact_merge_p` change only through the merge, unmerge, inactivate, reactivate and remove
