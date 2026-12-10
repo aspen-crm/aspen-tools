@@ -50,9 +50,9 @@ duplicate's **follows and ownership**:
   transaction, each listed under `repointed` with its own new `merge_id`.
 
 **No field data is copied**, and nothing else that points at the duplicate — opportunities,
-roles, activities, notes — is repointed. Both records stay. So when the duplicate holds a
-better value (a mobile number, the current email), **carry it over before merging** with an
-ordinary `records` update on the survivor.
+roles, activities, notes, or custom `_c` child objects — is repointed. Both records stay. So
+when the duplicate holds a better value (a mobile number, the current email, or a customer `_c`
+field), **carry it over before merging** with an ordinary `records` update on the survivor.
 
 An unmerge clears the pointer, sets the duplicate back to Active and marks the event
 `unmerged_p`. It restores no field and never touches the survivor: follows and ownership the
@@ -70,8 +70,9 @@ merge moved stay where they went, and contacts the merge `repointed` stay on the
    by more than one Active contact:
    `SELECT last_name_p, first_name_p, COUNT(*) AS n FROM contact_p WHERE status_p = 'active_p' GROUP BY last_name_p, first_name_p HAVING COUNT(*) > 1 ORDER BY n DESC LIMIT 100`
    — then `duplicates/search` each group to rank it. A shared name is a lead, not a match:
-   compare email and account before calling it a duplicate. Read both contacts in full,
-   including `status_p` and `is_private_p`, and show them side by side.
+   compare email and account before calling it a duplicate. **Describe `contact_p` fresh** so
+   you include any customer `_c` fields, read both contacts in full (including `status_p` and
+   `is_private_p`), and show them side by side.
 2. **Check both are mergeable.** Both must be Active; neither may be private (`is_private_p`).
 3. **Pick the survivor with the user.** When asked to choose: the canonical work email, the
    fuller and more recent data, more related records (activity, opportunities, roles). Say
@@ -132,14 +133,15 @@ failed row comes back as `outcome: failed`; a whole request refused has `body.fa
 
 | What comes back | Meaning / do |
 |---|---|
-| `SUCCESS` | Applied — or already applied (the same pair twice returns the existing `merge_id`; an already-reversed unmerge, an inactivate of an Inactive or a reactivate of an Active contact write nothing). Prove it. |
+| `SUCCESS` | Applied — or already applied (the same pair twice returns the existing `merge_id`; an already-reversed unmerge writes nothing only if the contact has not since been merged again; an inactivate of an Inactive or a reactivate of an Active contact writes nothing). Prove it. |
 | `FAILURE` · `INVALID_INPUT` | An id names no contact the user can see ("No contact exists with id …"), or the two references resolve to one contact. Re-read both; ask. |
 | HTTP 422 `INVALID_DATA`, "A contact cannot be merged into itself." | Both ids are one contact. Nothing was touched; re-read the pair. |
 | `FAILURE` · `ALREADY_MERGED` | The duplicate is already merged into someone else — `context.resolved_survivor_id` names whom. Show the user; re-aiming it needs an unmerge first. |
 | `FAILURE` · `SURVIVOR_MERGED` | Your survivor is itself merged; `context.resolved_survivor_id` is its root. Offer to merge into the root. |
 | `FAILURE` · `INVALID_STATE` (merge) | A party is Inactive. Reactivate it first if the user wants the merge. |
 | `FAILURE` · `PRIVATE_CONTACT` | A party is private (`is_private_p`); a private contact can't be merged. Tell the user. |
-| `FAILURE` · `CANNOT_REMERGE` | A person deliberately separated this pair. Terminal — tell the user. |
+| `FAILURE` · `CANNOT_REMERGE` | A person deliberately separated this pair (blocks system merges). Terminal — tell the user. |
+| `FAILURE` · `MERGE_SUPERSEDED` (unmerge) | That merge was already reversed and the contact was later merged again; `context.live_merge_id` names the live merge (and `context.resolved_survivor_id` its survivor). Confirm with the user before unmerging the live event. |
 | `FAILURE` · `INVALID_DATA` (unmerge) | No such `merge_id`, or not visible. Re-query `contact_merge_p`. |
 | `FAILURE` · `INVALID_STATE` (unmerge) | The survivor has since been merged, or the pointer no longer matches the event. Show the current `merged_into_p`; ask. |
 | `FAILURE` · `INVALID_STATE` (inactivate, reactivate, remove) | The contact is Merged. Unmerge it first if that is what the user wants. |

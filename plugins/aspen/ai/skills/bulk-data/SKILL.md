@@ -21,18 +21,21 @@ approve each chunk. A 300-row update is 3 requests; 5,000 rows is 50. Tell the u
 count, the number of chunks, and roughly what it involves **before** starting — and for a
 very large load, ask whether they would rather use the app's own tools.
 
-**Contacts are the exception.** A contact's `status_p` can't be written; it changes only
-through the inactivate, reactivate and remove endpoints, which take **one row per request**
-from a signed-in user (`contact-merge`). A Merged contact can't be deleted at all (unmerge it
-first), and a Miner-linked one only through `/crm/remove/contact_p`, which may set it Inactive
-instead. Removing 40 contacts is 40 requests: say so in the plan, and confirm the list once
-for all of them.
+**Contacts are the exception.** A contact's `status_p` can't be written and contacts are not
+deletable (`DELETE /data/contact_p` is refused): every contact inactivate, reactivate or
+removal goes through `/crm/inactivate|reactivate|remove/contact_p`, which take **one row per
+request** from a signed-in user (`contact-merge`). A Merged contact must be unmerged before it
+can be removed, and a Miner-linked contact is always set Inactive by `/crm/remove/contact_p`
+for a user caller (never deleted). Removing 40 contacts is 40 requests: say so in the plan,
+and confirm the list once for all of them.
 
 ## The loop
 
 1. **Describe first** (`explore`) — field names, types, required and read-only flags,
-   `max-length`, active picklist item names, and the layout. A field no layout places stores
-   fine and is invisible on every record page in the load: say so **once**, in the plan.
+   `max-length`, active picklist item names, and the layout (checking `ui_route_override_p` on
+   `_c` objects; when `uses-object-types` is true, describe per record type and pass
+   `object-type` + `field` for picklists). A field no layout places stores fine and is
+   invisible on every record page in the load: say so **once**, in the plan.
 2. **Count, then read.** `ROWCOUNT FROM <object> WHERE …` on `/data/count` sizes the job
    before anything is fetched (exact up to 10,000; past that it says `10000` with
    `has_more: true` — `SELECT COUNT(*) … LIMIT 1` gives the exact number). A grouped count
@@ -53,13 +56,14 @@ for all of them.
 5. **Send chunk by chunk.** After each, read `outcome` and `items`, then `body.data[i].status`
    for every row (`SUCCESS`, `WARNING` or `FAILURE`; the new id is `data[i].id`), and keep a
    tally of successes and failures with each row's `failures[].detail`. A `partial` chunk
-   (HTTP 207) is normal: rows that fail validation are left out and the rest are written
-   together in one transaction. **Stop on a refused chunk** — `body.failures` and no `data`,
-   HTTP 4xx (usually 422), which means a trigger error or a concurrent write of the same unique
-   value rolled back **every** row of it — an auth error, or a declined host prompt, and report
-   where you are: which chunks landed and which didn't. A chunk whose every row failed reads
-   `failed` with `items.failed` equal to its size: nothing landed, but the rows are each
-   explained.
+   (HTTP 207) is normal: rows that fail validation — including customer before-trigger business
+   rules (`INVALID_DATA`/`UNKNOWN_DATA`, whose rule lives in Rust code, not Describe) — are
+   left out and the rest are written together in one transaction. **Stop on a refused chunk** —
+   `body.failures` and no `data`, HTTP 4xx (usually 422), which means an unhandled/after-trigger
+   error or a concurrent write of the same unique value rolled back **every** row of it — an
+   auth error, or a declined host prompt, and report where you are: which chunks landed and
+   which didn't. A chunk whose every row failed reads `failed` with `items.failed` equal to its
+   size: nothing landed, but the rows are each explained.
 6. **Verify.** Re-query what you wrote (`WHERE id_p IN (…)` in chunks of 100, or a `ROWCOUNT`
    of the target state) and check the values landed. A `SUCCESS` status is not proof.
 7. **Report:** rows written, rows refused with reasons, and what is left. Retry only refused
@@ -67,22 +71,26 @@ for all of them.
 
 ## Ordering, when one job has several steps
 
-Do the step that triggers platform recalculation **first**, then re-read, then fix what is
-left. Triggers maintain derived rows — setting `contact_p.owner_p` maintains
-`contact_owner_p`/`contact_rel_p`, an address write repoints `account_p.location_p`, and a
-stage change writes the stage-history rows — so a batch built from a snapshot taken before the
-first step will fight them.
+Do the step that triggers platform or customer recalculation **first**, then re-read, then fix
+what is left. Both platform triggers (setting `contact_p.owner_p` maintains `contact_owner_p`
+— note `contact_rel_p` follow sync only runs on single-row requests, not bulk — an address
+write repoints `account_p.location_p`, and a stage change writes stage-history rows) and
+customer Rust triggers (`aspen-code` rollups, state-machine transition guards, `after_*`
+cascades) maintain or validate derived state — so a batch built from a stale snapshot or
+skipping intermediate states can fight them.
 
 Delete **children before parents**, and break reference cycles first (clear the lookup on one
-side). `deletion-strategy` on the child's reference field decides: `block` refuses the parent's delete,
-`cascade` takes the child with it, `set_to_null` clears the reference. A parent field cascades
-by default; a lookup takes only `block` or `set_to_null`. One delete request may delete at
-most 1000 records beyond the rows it names and clear references on at most 1000 records, and
-may not clear a record's last populated parent field. A row that breaks a limit or does so on
-its own fails as that row (`FAILURE`, `PARENT_FIELDS_REQUIRED` is `INVALID_DATA`); when the
-rows only break it together, the whole request is refused with `failures` and no `data`
-(`BATCH_ERROR`, subtype `TOO_MANY_DELETES` or `TOO_MANY_SET_TO_NULL`; `PARENT_FIELDS_REQUIRED`).
-Size chunks of well-connected parents smaller.
+side). `deletion-strategy` on the child's reference field decides: `block` refuses the parent's
+delete, `cascade` takes the child with it, `set_to_null` clears the reference. A parent or `id`
+lookup can `cascade`, `block` or `set_to_null` (`cascade` is the parent default); a `polyid`
+lookup takes only `block` or `set_to_null`. Customer `before_delete` triggers can also refuse
+rows per-row or roll back a chunk. One delete request may delete at most 1000 records beyond
+the rows it names and clear references on at most 1000 records, and may not clear a record's
+last populated parent field. A row that breaks a limit or does so on its own fails as that row
+(`FAILURE`, `PARENT_FIELDS_REQUIRED` is `INVALID_DATA`); when the rows only break it together,
+the whole request is refused with `failures` and no `data` (`BATCH_ERROR`, subtype
+`TOO_MANY_DELETES` or `TOO_MANY_SET_TO_NULL`; `PARENT_FIELDS_REQUIRED`). Size chunks of
+well-connected parents smaller.
 
 ## The quirks that silently break a load
 

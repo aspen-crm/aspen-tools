@@ -24,7 +24,7 @@ SELECT projection, … FROM object [AS alias] [, object([outer] on field) [AS al
   [WHERE condition] [GROUP BY key, …] [HAVING aggregate-condition]
   [ORDER BY field|alias [ASC|DESC], …] LIMIT n [OFFSET m]
 
-ROWCOUNT FROM object [WHERE condition]
+ROWCOUNT FROM object [AS alias] [, object([outer] on field) [AS alias] …] [WHERE condition]
 ```
 
 - **`LIMIT` is required** on every `SELECT`, at most **1000**; `OFFSET` at most **10,000**, and
@@ -37,23 +37,27 @@ ROWCOUNT FROM object [WHERE condition]
   page each slice. `id_p` takes only `=`, `!=`, `IN`, `NOT IN` and `IS [NOT] NULL`, so it
   cannot be a range cursor.
 - **Literals follow the field type.** Checkbox, number, percentage and currency values are
-  unquoted (`= true`, `> 500`); every other type — text, date, datetime, time, id, picklist —
-  is single-quoted (`= 'negotiation_c'`). The wrong form is refused. Escape a quote as `\'`.
-  An `IN (…)` list is all quoted or all unquoted.
+  unquoted (`= true`, `> 500`; no leading zeros, `+` or scientific notation); every other type
+  — text, date, datetime, time, id, picklist — is single-quoted (`= 'negotiation_c'`). The
+  wrong form is refused. Escape quotes as `\'` and backslashes as `\\` (`\%` and `\_` only in
+  `LIKE`). An `IN (…)` list is all quoted or all unquoted.
 - **Date formats are exact:** a date field takes `'2026-01-01'`, a datetime field takes UTC with
   milliseconds, `'2026-01-01T00:00:00.000Z'` — `ct_p`, `mt_p` and `stage_entered_p` are
-  datetimes, so a bare date on them is refused — and a time field takes `'09:30:00'`.
+  datetimes, so a bare date on them is refused — and a time field takes `'09:30:00'`. Years
+  must be in `1700`–`4000`.
 - **Operators:** `= != < <= > >=`, `IN`, `NOT IN`, `IS NULL`, `IS NOT NULL`, `LIKE`, with
-  `AND`, `OR` and parentheses. By type: text takes `= != IN NOT IN LIKE` and the null tests;
-  number, date, datetime, time and converted currency also take `< <= > >=`; id, checkbox,
-  picklist, uuid and polyid take only `= != IN NOT IN` and the null tests. There is no
-  standalone `NOT`, `BETWEEN` or `<>`, and no field-to-field comparison.
-- **Not filterable:** an entered currency field (filter its converted field), a json field
-  (`SELECT` only), a `field_ref` picklist, and `= ''` on text (empty text is stored as null:
+  `AND`, `OR` and parentheses. By type: text takes `= != IN NOT IN LIKE` and the null tests
+  (`case_sensitive`, `url` and `phone` match case-sensitively; other text subtypes
+  case-insensitively); number, date, datetime, time and converted currency also take
+  `< <= > >=`; id, checkbox, picklist, uuid and polyid take only `= != IN NOT IN` and the null
+  tests. There is no standalone `NOT`, `BETWEEN` or `<>`, and no field-to-field comparison.
+- **Filter restrictions:** an entered currency field and a `field_ref` picklist take only
+  `IS [NOT] NULL` (filter a currency's converted field instead); a `json` field is `SELECT`
+  only (even `IS NULL` is refused); `= ''` on text is refused (empty text is stored as null:
   `IS NULL`, or `IS NOT NULL` for `!= ''`).
-- **`LIKE` takes a trailing wildcard only** — `'Bio%'` works, `'%Bio%'` is refused. A
-  substring search is a search endpoint (`records`), not `LIKE`. Escape a literal `%` or `_`
-  as `\%`, `\_`.
+- **`LIKE` takes trailing wildcards only** (`%` and `_`) — `'Bio%'` and `'Bio_'` work, `'%Bio%'`
+  is refused. A substring search is a search endpoint (`records`), not `LIKE`. Escape a literal
+  `%` or `_` as `\%`, `\_`.
 - **Sorting:** only fields describe marks **`sortable: true`** can be `ORDER BY` keys
   (`explore` lists which types sort). An entered currency amount is not sortable — sort by its converted field
   (`amountcc_p`, the field's `converted-amt`). Nulls sort last ascending, first descending.
@@ -62,13 +66,15 @@ ROWCOUNT FROM object [WHERE condition]
   lookup**; dot-walk to the lookup's display field instead), and `LONGTEXT(field)` for a
   long-text field's full content (a plain long-text projection is cut at 255 characters).
   Neither can appear in `WHERE`.
-- **Now, today, me** — the only functions a `WHERE` may compare against:
+- **Now, today, me** — the only functions a `WHERE` may compare against (also allowed aliased
+  in an ungrouped `SELECT`, and `TODAY`/`NOW` inside `HAVING` aggregates):
   - `TODAY('<time zone>')` against a date field. The argument is a quoted item of the
     `time_zone_p` picklist — `'gmt_p'` for UTC, `'america_new_york_p'`, … — and is required.
     Use the user's zone when you know it; otherwise say the dates are UTC.
   - `NOW()` against a datetime field.
-  - `CURRENT_USER()` with `=`/`!=`, only against a field that references `user_p` —
-    `cb_p = CURRENT_USER()`, or through a `team_p` owner, `owner_p.user_p = CURRENT_USER()`.
+  - `CURRENT_USER()` with `=`/`!=`, only against a lookup, parent or polyid that targets
+    `user_p` (not `user_p.id_p`) — `cb_p = CURRENT_USER()`, or through a `team_p` owner,
+    `owner_p.user_p = CURRENT_USER()`.
 - **Joins:** dot-walk through lookups (`owner_p.user_p.username_p AS owner_user`, several hops
   deep); through a polyid use the arrow, `owner_p->user_p.username_p AS owner`. Describe tells
   you which: `type: polyid` needs the arrow, `id`/`lookup` doesn't. A joined field comes back
@@ -133,7 +139,11 @@ FROM opportunity_p WHERE status_p = 'open_p' LIMIT 1
 - **An entered currency amount is refused** by every aggregate but `COUNT`
   (`AGGREGATE_ARGUMENT_TYPE`). Aggregate its converted field — the entered field's
   `converted-amt` in describe (`amount_p` → `amountcc_p`) — which is in the instance's system
-  currency. Say which currency the total is in.
+  currency. Read the system currency from `POST /api/v24.3/describe/config_p {"data": [{"name": "sysconfig_p"}]}`
+  (`system_currency_p`, label from `currency_code_p`) and say which currency the total is in.
+- Note that a custom `opportunity_p` record type may omit `status_p` (leaving it null) or add
+  `_c` stages — describe `opportunity_p` and its record types before assuming `status_p = 'open_p'`
+  covers every deal.
 - `MIN`/`MAX` of a text field is refused; `COUNT(field)` counts its non-null values.
 - Nulls are ignored. Over no rows, `COUNT` is `0` and the others are null — report "no
   matching records", not zero.
@@ -153,20 +163,23 @@ GROUP BY stage_p ORDER BY pipeline DESC LIMIT 100
   Select the key, then map picklist item names to labels from the picklist describe.
 - **Keys** are field paths, through a lookup or a polyid arrow
   (`owner_p->user_p.username_p`), a record's display-name field (`ownerdn_p`), or a date bucket
-  (below). Several keys give one row per combination. Long text can't be a key, and a key is
-  listed once.
+  (below). Several keys give one row per combination. Long text and `json` can't be keys, and a
+  key is listed once.
 - **Rows with no value form their own group**, returned as null — call it "(none)". Text keys
-  group case-insensitively (`'Acme'` and `'acme'` are one group).
-- **`ORDER BY`** takes grouping keys and aggregate aliases (`ORDER BY n DESC` for the biggest
-  groups). A **picklist or object-type key cannot be sorted** — order by an aggregate, or sort
-  the rows yourself. A query of only aggregates returns one row; ordering it by a field is refused (`ORDER_BY_NOT_GROUPED`).
+  group case-insensitively (`'Acme'` and `'acme'` are one group), except `case_sensitive`,
+  `url` and `phone` subtypes, which group case-sensitively.
+- **`ORDER BY`** takes aggregate aliases, grouped date-bucket aliases, and grouping keys that
+  are `sortable: true` (`ORDER BY n DESC` for the biggest groups). Unsortable keys and
+  **picklist or object-type keys cannot be sorted** — order by an aggregate, or sort the rows
+  yourself. A query of only aggregates returns one row; ordering it by a field is refused (`ORDER_BY_NOT_GROUPED`).
 - **`HAVING` filters groups**, `WHERE` filters rows before grouping:
   - its left side is an aggregate call, **repeated — never its alias**: `HAVING COUNT(*) > 5`,
     not `HAVING n > 5` (`ALIAS_OUT_OF_SCOPE`);
   - its right side is a literal: unquoted for `COUNT`, `SUM`, `AVG`, `MEDIAN` and a `*_DIFF`;
-    for `MIN`/`MAX`, the field's own form (`HAVING MAX(close_date_p) >= '2027-01-01'`);
+    for `MIN`/`MAX`, the field's own form (`HAVING MAX(close_date_p) >= '2027-01-01'`), or a
+    quoted `YYYY-MM-DD` date literal for `MIN`/`MAX` of any `*_TRUNC` (including `DATETIME_TRUNC`);
   - `= != < <= > >=`, `IN`, `NOT IN`, `IS [NOT] NULL`, `AND`, `OR`, parentheses — no `LIKE`, no
-    `TODAY(…)`/`NOW()`;
+    `TODAY(…)`/`NOW()` on the right side (they may sit inside an aggregate on the left);
   - without `GROUP BY` it filters the single all-rows group: one row or none.
 - Grouped rows page with `LIMIT`/`OFFSET` like any others. Totals over groups you didn't fetch
   are not totals — page until `has_more` is false, or ask for the overall number with an
@@ -207,8 +220,14 @@ Weeks start on Monday. Units are `'day'`, `'week'`, `'month'`, `'quarter'`, `'ye
   `DATE_DIFF`, datetimes for `DATETIME_DIFF` — check each field's `type`, since a date and a
   datetime can't be mixed.
 - **Time in stage** is kept for you: `opp_stage_hist_p` and `lead_stage_hist_p` hold one row
-  per record and stage with `days_p`, so "average days in each stage" is
-  `SELECT stage_p, AVG(days_p) AS avg_days FROM opp_stage_hist_p GROUP BY stage_p LIMIT 100`.
+  per record and stage with `days_p`. A record's current open stage has `days_p` null, while
+  skipped stages and closed stages have `days_p = 0` — filter `WHERE days_p > 0` (or exclude
+  closed/skipped rows) when averaging active time in stage:
+  `SELECT stage_p, AVG(days_p) AS avg_days FROM opp_stage_hist_p WHERE days_p > 0 GROUP BY stage_p LIMIT 100`.
+- **Activity volume and engaged contacts** have dedicated endpoints (`records`):
+  `POST /api/v24.3/data/activity-feed/count` counts a record's emails/meetings/activities over
+  `[start, end)`, and `POST /api/v24.3/data/activity-feed/engaged-contacts` ranks an Account,
+  Case or Opportunity's most active contacts over `[start, end)`.
 
 ## Numbers
 
@@ -219,8 +238,8 @@ Every value comes back as a **string** — amounts, counts, aggregates (`"50000.
 **Currency:** the entered amount (`amount_p`) is in the record's own currency, named by its
 currency lookup (`ccode_p` → a `currency_p` record). Select `ccode_p.currency_code_p` for the
 code's picklist name (`usd_p`) and show its label (`USD`) — never assume a currency. The
-converted amount (`amountcc_p`) is in the system currency, which is what aggregates and
-sorting use.
+converted amount (`amountcc_p`) is in the instance's system currency (`sysconfig_p.system_currency_p`
+from `/describe/config_p`), which is what aggregates and sorting use.
 
 ## Red flags
 
