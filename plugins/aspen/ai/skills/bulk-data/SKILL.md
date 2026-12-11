@@ -1,6 +1,6 @@
 ---
 name: bulk-data
-description: Use for a data job on an Aspen instance bigger than one request — more than 100 rows, creating many records, deleting many, a mass update or backfill, clearing or re-pointing a field across a set, removing test or seed data, or a load/import driven from a CSV, spreadsheet or JSON file. Plans the job, sends it through execute_api_request in confirmed chunks of up to 100 rows, and verifies it. Also the reference for paging and the type quirks that silently break a load.
+description: Use for a data job on an Aspen instance bigger than one request — batch queries/exports across many rows, more than 100 rows, creating many records, deleting many, a mass update or backfill, clearing or re-pointing a field across a set, cleaning up test/seed/session data (including untagged platform-derived rows), or a load/import driven from a CSV, spreadsheet or JSON file. Plans and confirms the job, sends writes through execute_api_request in chunks of up to 100 rows, and verifies it. Also the reference for paging and the type quirks that silently break a load.
 ---
 
 # Bulk data
@@ -36,10 +36,12 @@ and confirm the list once for all of them.
    `_c` objects; when `uses-object-types` is true, describe per record type and pass
    `object-type` + `field` for picklists). A field no layout places stores fine and is
    invisible on every record page in the load: say so **once**, in the plan.
-2. **Count, then read.** `ROWCOUNT FROM <object> WHERE …` on `/data/count` sizes the job
-   before anything is fetched (exact up to 10,000; past that it says `10000` with
-   `has_more: true` — `SELECT COUNT(*) … LIMIT 1` gives the exact number). A grouped count
-   (`query-report`) profiles the set — rows per status or owner — in one call. Read the rows
+2. **Count, then confirm before batch reading.** `ROWCOUNT FROM <object> WHERE …` on
+   `/data/count` sizes the job before anything is fetched (exact up to 10,000; past that it
+   says `10000` with `has_more: true` — `SELECT COUNT(*) … LIMIT 1` gives the exact number). A
+   grouped count (`query-report`) profiles the set — rows per status or owner — in one call.
+   Before running a multi-page **batch query** to pull a large set of records, state the filter,
+   row count and number of read pages, and confirm the scope with the user. Then read the rows
    you need with `SELECT … ORDER BY id_p LIMIT n OFFSET m`, page by page, until `has_more` is
    false: `LIMIT` stops at 1000, `OFFSET` at 10,000, and the server cuts a response at 64 KB,
    so select only the fields the job needs and check `truncated`. Past 10,000 rows, slice the
@@ -94,6 +96,24 @@ last populated parent field. A row that breaks a limit or does so on its own fai
 the whole request is refused with `failures` and no `data` (`BATCH_ERROR`, subtype
 `TOO_MANY_DELETES` or `TOO_MANY_SET_TO_NULL`; `PARENT_FIELDS_REQUIRED`). Size chunks of
 well-connected parents smaller.
+
+## Cleaning up test, seed, or session data
+
+- **Never sweep with a bare `cb_p = CURRENT_USER()` ("created by me") filter** — it sweeps in
+  records created in other sessions and real user work.
+- **Never rely on a name-tag filter alone** (e.g., `name_p LIKE 'Test%'`): platform triggers
+  auto-create **untagged derived rows** (`contact_role_p`, `team_role_p`, `contact_owner_p`,
+  `contact_rel_p`, `contact_channel_p`, `account_address_p`, `contact_address_p`, stage
+  history), and runs often create untagged linked contacts or child records that a tag filter
+  leaves behind.
+- **Track and walk by `id_p`:** keep the exact `id_p`s created in the session (or scope a
+  past-run cleanup by explicit parent `id_p`s / narrow `ct_p` window confirmed by the user),
+  then **query every child and derived object referencing those parent `id_p`s** (lookups,
+  `included-polyids`, `contact_role_p`, `team_role_p`, `contact_owner_p`, `contact_rel_p`,
+  `contact_channel_p`, addresses, tasks/activities/notes, and linked contacts) so nothing
+  untagged is orphaned. Show the full inventory (parents + discovered children/derived rows)
+  and confirm before deleting — and remember contacts go through `/crm/remove/contact_p`, not
+  `DELETE /data/contact_p`.
 
 ## The quirks that silently break a load
 
