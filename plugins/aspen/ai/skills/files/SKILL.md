@@ -57,7 +57,8 @@ user mentions but you cannot read is a question for the user, not a guess.
    on download. `outcome: succeeded` and `body.id` — the file id.
 5. **Set the field** with a `PATCH` (records), value the file id as a string.
 6. **Prove it.** `SELECT <file field> FROM <object> WHERE id_p = '<id>' LIMIT 1` must return
-   the file id. Name the record; there is no link to give.
+   the file id. Name the record (and link `<instance_url>/ui/objects/<object>/<id_p>` when you
+   have `<instance_url>` from the MCP connector URL).
 
 **Several files:** one upload per file, then one `PATCH` that sets them all if they go on one
 record. Confirm the whole list first.

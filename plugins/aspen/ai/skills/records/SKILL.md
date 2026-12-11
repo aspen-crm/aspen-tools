@@ -1,6 +1,6 @@
 ---
 name: records
-description: Use when reading or writing record data on an Aspen instance through the hosted MCP — list records, get one by id, search across objects, list related records or a record's activity, create or update a record and prove it, change up to 100 records of one object in one confirmed request, or delete records. Drives AQL queries and the data API (POST/PATCH/DELETE /data/{object}) — reads through execute_read_only_api_request, writes through execute_api_request. Every write waits for the user's yes; deletes are permanent.
+description: Use when reading, searching, opening or writing record data on an Aspen instance through the hosted MCP — finding or searching a contact, account, opportunity, lead, case or custom object (choosing per-object search vs global search vs instant-search vs AQL), listing or getting records by id, checking live updates on follow-up questions, listing related records, contact/team roles or activity, creating/updating records (including contact_role_p/team_role_p upsert), bulk-updating up to 100 records, or deleting records. Drives AQL queries, search endpoints and /data/{object} — reads through execute_read_only_api_request, writes through execute_api_request. Every write waits for the user's yes; deletes are permanent.
 ---
 
 # Records (read and write)
@@ -41,22 +41,29 @@ POST /api/v24.3/data/query
 - A query the instance can't run is refused (HTTP 422, `outcome: failed`) with an
   `INVALID_QUERY` failure whose `detail` names the bad token. Empty `rows` on a `succeeded`
   call really is no match.
+- **Query live on follow-up questions.** Never answer a follow-up question about a record's
+  current stage, close date, owner, fields or activity from an earlier turn's query output —
+  CRM records change between turns, so run a fresh read query.
+- **Address the signed-in user in the second person.** Match `owner_p` (or `owner_p.user_p`
+  when `owner_p` targets `team_p`) against `GET /api/v24.3/describe/me`: when they own the
+  record, say **"you"** ("you own this opportunity"), never their name in the third person.
 
 ## Search vs. `/data/query` — pick the right read
 
 | When | Use | Why |
 |---|---|---|
-| Fuzzy, substring, or multi-field text lookup on a standard object (partial name, email, keyword) | `POST /api/v24.3/data/search/account_p` (and `contact_p`, `lead_p`, `opportunity_p`, `case_p`) with `{"query": "Acme", "max_results": 10}` | Searches across indexed text fields and substrings that AQL `LIKE` cannot match (`search_api_operations` has each one's row shape). Contact search returns **Active** contacts only. |
-| Cross-object text lookup across searchable custom `_c` objects | `POST /api/v24.3/data/search` `{"query": "Acme", "max_results": 10}` | Searches only objects describe shows with a `global-search-config` (custom `_c` objects configured with `search_config_p`, which may also apply `exclusion-filters`; standard `_p` objects ship without one). Answers `{data: [{id, object, display_field}], has_more}`. |
-| "The account / deal I was just looking at" | `GET /api/v24.3/data/instant-search` | Returns the signed-in user's recently-viewed records (`{data: [{id, object, display_field, viewed_at, …}], has_more}`). |
+| Fuzzy, substring, or multi-field text lookup on a **standard object** (`account_p`, `contact_p`, `lead_p`, `opportunity_p`, `case_p`) — partial name, email, keyword | `POST /api/v24.3/data/search/account_p` (or `contact_p`, `lead_p`, `opportunity_p`, `case_p`) with `{"query": "Acme", "max_results": 10}` | Searches across indexed text fields and substrings that AQL `LIKE` cannot match (`search_api_operations` has each one's row shape). Contact search returns **Active** contacts only. **Never use `/data/search` or `GET /data/instant-search` to search for a contact, account, opportunity, lead or case.** |
+| Cross-object text lookup across **searchable custom `_c` objects only** | `POST /api/v24.3/data/search` `{"query": "Acme", "max_results": 10}` | Searches **only** objects describe shows with a `global-search-config` (custom `_c` objects configured with `search_config_p`, which may also apply `exclusion-filters`). Standard `_p` objects **never** appear here. Answers `{data: [{id, object, display_field}], has_more}`. |
+| "The account / deal I was just looking at" (recently viewed — **takes no search term**) | `GET /api/v24.3/data/instant-search` | Returns the signed-in user's recently-viewed records (`{data: [{id, object, display_field, viewed_at, …}], has_more}`). Takes no query parameter; never use it to search by name or keyword. |
 | Exact ID or field match, structured filters (dates, ranges, picklists, owner, status), joins, related records, inactive/merged contacts, custom `_c` objects without `global-search-config`, full fields, sorting, paging, or proving absence | `POST /api/v24.3/data/query` (AQL) | Deterministic, permission-scoped, and covers every queryable object and field. |
 
-- **Open-ended search (no object named):** start with search — call `/data/search` (for
-  searchable custom `_c` objects) alongside the likely standard per-object search(es)
-  (`/data/search/account_p`, `contact_p`, `opportunity_p`, `lead_p`, `case_p`), since standard
-  `_p` objects do not appear in `/data/search`. If global search and those searches return
-  nothing, **ask the user to narrow down which object(s) to look in** rather than scanning the
-  catalog blindly.
+- **Known standard object:** go straight to its dedicated per-object search
+  (`/data/search/contact_p`, `/data/search/account_p`, etc.) or AQL `/data/query` — never waste
+  a call on `/data/search` (no standard objects) or `GET /data/instant-search` (no search term).
+- **Open-ended search (no object named):** start with the likely standard per-object search(es)
+  (`/data/search/account_p`, `contact_p`, `opportunity_p`, `lead_p`, `case_p`) plus
+  `/data/search` (for searchable custom `_c` objects). If search returns nothing, **ask the
+  user to narrow down which object(s) to look in** rather than scanning the catalog blindly.
 - **No search hits is not "no such record":** a record may sit on an object without a
   `global-search-config`, be excluded by a search filter, or be an Inactive/Merged contact.
   Once you know the object, check its own search or run an AQL `SELECT` (exact `=` or
@@ -74,7 +81,9 @@ POST /api/v24.3/data/query
 - a record's **contacts** and their roles: `SELECT contact_p.name_p AS contact, role_p FROM contact_role_p WHERE what_p = '<id>' LIMIT 100`
   (map `role_p` to labels from the picklist describe; a Merged contact's row is included even
   where the record page hides it behind its survivor's);
-- a record's **activity** (emails, meetings, activities — not tasks), newest first (`direction:
+- a record's **activity** — Aspen has **four activity objects only**: `email_p`, `meeting_p`,
+  `activity_p` (covered by the activity feed below) and `task_p` (queried directly); `note_p`
+  is a separate attached object, not an activity. Read the feed newest first (`direction:
   "upcoming"` reads ahead instead):
   `POST /api/v24.3/data/activity-feed {"relationship": "what_p", "record_id": "<id>", "max_results": 20}` —
   `max_results` is at most 100;
@@ -112,9 +121,13 @@ the server asks nobody, so each waits for the user's yes.
    `read-only` and `max-length`; check picklist values against active item **names** (passing
    `object-type` and `field` to `/describe/picklist_p` whenever `uses-object-types` is true).
    Check the layout too — *Will they see it?* below.
-2. **Show the change.** Create: the object and every value. Update: the record (display value
-   + `id_p`) and a diff against its current values, which you read first. Name any field the
-   layout doesn't place, before the call. **Required:** wait for the user's yes before step 3.
+2. **Show the change.** Create: the object and every value. Update: read the record fresh first
+   (including its `owner_p` and `describe/me`), then show the record (display value + `id_p`)
+   and a diff against its current values. **If someone else owns the record**, call out the
+   owner by name and explicitly ask the user to confirm editing someone else's record. Name any
+   field the layout doesn't place, marks `display-as-read-only: true`, or any other API-only
+   action, before the call. **Required:** wait for the user's yes before step 3 — even if the
+   user's prompt already named the new value.
 3. **Write.** Every value is a JSON **string** — `"1"`, an id as text — except a checkbox,
    which takes `true`/`false`; `null` clears any field but a checkbox, which refuses it, and an
    empty string stores as null. Send only the fields you change on an update.
@@ -133,7 +146,9 @@ the server asks nobody, so each waits for the user's yes.
    compare parsed values. Platform or customer triggers (`aspen-code`) may normalize, default or
    overwrite a written field (or derive sibling records) — relay what landed rather than treating
    a trigger-adjusted value as a failed write.
-6. **Name it.** "Created *Acme Renewal* (`renewal_c`, `id_p` `…`)". There is no link to give.
+6. **Name it (and link it if you have `<instance_url>`).** "Created *Acme Renewal* (`renewal_c`,
+   `id_p` `…`)" — and when you have `<instance_url>` from the MCP connector URL (strip `/mcp`),
+   link `<instance_url>/ui/objects/<object>/<id_p>` (`using-aspencrm-ai`).
 
 ### Will they see it? Check the layout before you propose the write
 
@@ -141,7 +156,7 @@ the server asks nobody, so each waits for the user's yes.
 |---|---|
 | On a `_c` object, a `view` `ui_route_override_p` has `target: "route"` | A custom page replaces `layout_p` — **unknown, not missing.** Don't warn and don't claim placement. (`target: "none"` means that UI action is disabled.) |
 | The field is in a `detail` section (whose `render-modes` includes `view`, or is omitted) or a `custom_code` section (whose `record-modes` includes `view`) with declared `fields` | Normal. Say nothing about layouts. |
-| Placed with `display-as-read-only: true` | Write it, and say it shows on the page but isn't editable there. |
+| Placed with `display-as-read-only: true` | **Say so before the write** (visible on the page, but not editable in the UI — API-only edit) and wait for the user's yes. |
 | **On no layout section covering `view`** | **Say so before the write**, in one sentence, and let the user decide. |
 | Record types: placed on some types' layouts, not others | Name which types show it — the record's own type decides. |
 | Layout identifiers `has_more`, a resolve failed, or a custom section covering `view` declares no fields | **Unknown, not missing.** Don't warn and don't claim placement. |

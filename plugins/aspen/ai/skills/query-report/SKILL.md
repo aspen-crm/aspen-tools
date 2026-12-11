@@ -100,9 +100,14 @@ ROWCOUNT FROM object [AS alias] [, object([outer] on field) [AS alias] …] [WHE
 1. **Pick the object and fields** from describe. If you don't know the object, search
    (`records`).
 2. **Say what you will run** in plain words — the filters, grouping and sort — so the user can
-   see your reading of the question.
+   see your reading of the question. On follow-up questions about current numbers or records,
+   always run a fresh query rather than reusing an earlier turn's output. If answering requires
+   a **batch query** (paging across many records, exporting a large set, or running a batch of
+   queries across many records/objects), size it first with `ROWCOUNT`/`COUNT(*)` and
+   **confirm the scope with the user before executing the batch**.
 3. **Run it**, check `outcome`, and present the rows with labels (`LABEL(...)` or the
-   picklist's item labels), not raw item names.
+   picklist's item labels), not raw item names. When presenting ownership, check `describe/me`
+   and refer to the signed-in user as **"you"**, not in the third person.
 4. **Say how complete it is.** If the answer is a bounded page ("top 5"), say so. A total,
    average or count comes from an aggregate over every matching row — never from adding up a
    page.

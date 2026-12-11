@@ -72,8 +72,10 @@ operations and is annotated read-only.
   tool permission is the only gate the model cannot talk past — keep it on "ask".
 - **Bulk updates and deletes are in.** One request takes up to 100 rows with one yes;
   `bulk-data` chunks larger jobs. Deletes are permanent and always confirmed in words first.
-- **No links.** The hosted server returns no deep links into the app, and a hand-built URL
-  lands on an in-app 404, so the skills name records (label, display value, `id_p`) instead.
+- **App URLs.** The hosted server returns no link fields in API responses, so the skills derive
+  `<instance_url>` from the MCP connector URL (strip `/mcp`) and use Aspen's exact
+  `/ui/objects/<object_name>[/<id_p>]` routes alongside the object label, display value and
+  `id_p`.
 - **No hooks, no scripts, no server wiring.** Credentials live in the host's connector and
   every write goes through one tool the host already gates; a hook would reach only Claude
   Code, and the plugin has to hold in Cowork and Codex too.

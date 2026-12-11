@@ -1,6 +1,6 @@
 ---
 name: explore
-description: Use to learn what an Aspen instance holds before reading or writing — the object catalog, one object's fields, types, required flags, length limits and relationships, its record types, layouts (which fields the record page actually shows), list views and tabs, a picklist's allowed values, or who the signed-in user is. Drives the instance's Describe API through execute_read_only_api_request. Read-only orientation; the answer to "never guess a name".
+description: Use to learn what an Aspen instance holds or how Aspen models objects, activity, relationships, record types, layouts, route overrides, list views, tabs, picklists, system currency/config, or who the signed-in user is (describe/me) before reading or writing. Drives the instance's Describe API through execute_read_only_api_request. Read-only orientation; the answer to "never guess a name".
 ---
 
 # Explore (describe the model)
@@ -63,9 +63,12 @@ The variant carries the object's `fields[]`, kebab-cased as the instance sends t
 And object-level facts: `label` and `plural-label`, `display-field` (the field that names a
 record), `deletable`, `searchable` and `global-search-config` (whether global search covers it),
 `uses-object-types` + `default-object-type`, `state-field` (the picklist the platform tracks
-stage by stage, e.g. a lead's `stage_p`), and `included-polyids` — the `{object, field}` polyids
-elsewhere that can point **at** this object (activities, notes, tasks, attachments…), which is
-how you find its activity-style children.
+stage by stage, e.g. a lead's `stage_p`), and `included-polyids` — the `{object, field}`
+polyids elsewhere that can point **at** this object (such as activities, tasks, notes,
+attachments and roles). **Activity model:** Aspen models activity as **four peer objects only**
+— `activity_p`, `email_p`, `meeting_p`, and `task_p` (the activity feed covers the first three;
+`task_p` is queried directly). `note_p` and `attachment_p` are separate record-attached
+objects, not activity objects.
 
 Several objects resolve in one call: `"data": [{"name": "account_p"}, {"name": "contact_p"}]`.
 
@@ -147,9 +150,9 @@ object's saved views; `/describe/list_view_p` resolves one to its columns, sort 
 `query-filter` (an AQL condition). An object's `lookup-list-view` is the view its lookup picker
 shows. `/describe/identifiers/tab_p` lists tabs and `/describe/tab_p` resolves one: an `object`
 tab names its `default-list-view` and ordered `list-views[]`, while a `custom_route` tab names
-a `ui-route` and `params[]`. A list view has no URL of its own and you have no links to hand
-over: to put a user's question in terms of a saved view, read its `query-filter` and run the
-equivalent query.
+a `ui-route` and `params[]`. A saved list view has no standalone deep-link URL (the object list
+page is `<instance_url>/ui/objects/<object_name>`): to answer a user's question in terms of a
+saved view, read its `query-filter` and run the equivalent query.
 
 ## A picklist's values
 

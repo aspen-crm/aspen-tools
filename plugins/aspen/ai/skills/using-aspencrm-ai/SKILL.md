@@ -1,6 +1,6 @@
 ---
 name: using-aspencrm-ai
-description: Use when starting any task that reads or writes a customer's Aspen CRM through the instance's hosted MCP (tools summarize_api, search_api_operations, execute_read_only_api_request, execute_api_request) — viewing, searching, reporting on, creating, updating, bulk-updating or deleting records, attaching files, merging or removing contacts. Routes each moment to the right skill and carries the platform grammar the server does not send. No metadata authoring or deployment.
+description: Use when starting any task involving a customer's Aspen CRM through the instance's hosted MCP (tools summarize_api, search_api_operations, execute_read_only_api_request, execute_api_request) — opening or linking an Aspen page/URL, finding or searching contacts/accounts/opportunities/leads/cases or custom objects, asking how Aspen models objects or activity, viewing, reporting on, creating, updating, bulk-updating, deleting or cleaning up records, attaching files, or merging/removing contacts. Routes each moment to the right skill and carries the platform grammar, URL routes, search rules, identity and confirmation gates the server does not send. No metadata authoring or deployment.
 ---
 
 # Using Aspen CRM (hosted MCP)
@@ -121,10 +121,23 @@ upload, merge, unmerge, inactivate, reactivate, remove — waits for it.
 
 - **Required:** before every `execute_api_request` call, say plainly what will change and get
   an explicit **yes in the conversation**. One record: the values, or the diff against the
-  current record, and any layout caveat (`records`). Several: the rule, the exact count, the
-  change and a sample. A delete: that it is permanent and acts on records that reference it (cascade or cleared). A merge: the pair.
-- **The request is not the yes.** "Update these to Closed" asks for a change; the yes confirms
-  what it resolved to — the records, the values and the count you showed.
+  current record (including who owns it — if someone else owns the record, call that out by
+  name), and any layout or API-only caveat (`records`). Several: the rule, the exact count, the
+  change and a sample. A delete: that it is permanent and acts on records that reference it
+  (cascade or cleared). A merge: the pair.
+- **Batch queries and API-only actions also wait for confirmation.** Single-record lookups,
+  targeted searches, and a single bounded query or aggregate run directly. Before running a
+  **batch query** (paging across many records, scanning/exporting a large set, or fanning out a
+  batch of read queries across many records/objects) — or **anything only supported by the API
+  rather than a normal end-user UI action** (multi-record batch writes, writing fields absent
+  from the layout or `display-as-read-only: true`, acting where a `ui_route_override_p` has
+  `target: "none"` or `creation-option` prevents creation/upload, editing another user's
+  record, backdating `stage_entered_p`, deleting a `contact_role_p` which clears primary
+  pointers, or wide `/data/audit/query` scans) — state the scope/count/caveat plainly and wait
+  for explicit confirmation first.
+- **The request is not the yes.** "Update these to Closed" or "change the close date to June 1"
+  asks for a change; the yes confirms what it resolved to — the record(s), current owner, diff,
+  and count you showed.
 - **Send exactly what was confirmed.** A changed request — another field, more rows, a
   corrected value — is a new request and needs its own yes.
 - **A yes covers the request it answered**, not the next one. "Go ahead" on one record is not
@@ -135,11 +148,29 @@ upload, merge, unmerge, inactivate, reactivate, remove — waits for it.
 - **In Codex**, a `Required:` line is a hard stop: quote it when you pause, ask with
   `request_user_input` where the host has it, and wait for the answer.
 
-## There are no app links
+## Opening a page in Aspen (app URLs)
 
-The hosted server returns no deep links into the app. **Never build one from a host name** —
-a hand-made path lands on an in-app 404. Name what you touched so the user can find it: the
-object's label, the record's display value and its `id_p`.
+The instance URL is the Aspen MCP connector's URL with `/mcp` removed:
+`https://<host>/<domain>/<instance>`. (If the host does not expose the connector URL in your
+context, check an open Aspen browser tab if you have a browser tool, or ask the user once for
+their instance URL — never guess a host, domain or instance.)
+
+Once you have `<instance_url>` and the object's API name from Describe (with its `_p`/`_c`
+suffix), standard object and record pages follow exact paths:
+
+| Page | URL |
+|---|---|
+| Object list page | `<instance_url>/ui/objects/<object_name>` |
+| Record view page | `<instance_url>/ui/objects/<object_name>/<id_p>` |
+| Record edit page | `<instance_url>/ui/objects/<object_name>/<id_p>/edit` |
+| Record create page | `<instance_url>/ui/objects/<object_name>/create` |
+| Record audit history | `<instance_url>/ui/objects/<object_name>/<id_p>/audit` |
+| App home (default tab) | `<instance_url>/ui/` |
+
+Use these URLs to open a page when you have a browser tool or to link directly to a record or
+object page you touched — and always include the object's label, display value and `id_p`
+alongside any link. Don't guess URLs for custom `ui_route_p` pages or saved list views (open
+`/ui/objects/<object_name>` or `/ui/` and guide by tab/list-view name from Describe).
 
 ## Identity — never handle a credential
 
@@ -157,9 +188,13 @@ conversation is needed after adding it, because a conversation's tools are fixed
 **The read tools without `execute_api_request`** means writes are switched off for this
 connector here. Reads work; say that changes are off and stop — there is no other route.
 
-**The Aspen user is not the host's user.** The instance signs in its own user (often a
-different email from the one the host shows). `describe/me` (`explore`) names the Aspen
-user; anything written is attributed to that user, not to the host account.
+**The Aspen user is not the host's user — know who "you" are.** The instance signs in its own
+user (often a different email from the one the host shows). Call `GET /api/v24.3/describe/me`
+once whenever ownership, "my" records, or writes come up: anything written is attributed to that
+user, not to the host account. When a record's `owner_p` (or `owner_p.user_p` on `team_p`-owned
+objects) matches `me.id`, address the user in the **second person ("you own this opportunity")**
+— never in the third person ("Michael Mayer owns this opportunity"). When it belongs to someone
+else, name that owner explicitly before proposing any change.
 
 ## Router
 
@@ -178,6 +213,10 @@ user; anything written is attributed to that user, not to the host account.
 
 - **Describe before you read or write**, and describe **fresh immediately before a write** —
   the model is customer-authored and changes under you.
+- **Query live on follow-up questions.** CRM records change between turns (app edits,
+  teammates, triggers, Miner sync). Never answer a question about a record's current fields,
+  stage, close date, owner, activity or totals from an earlier turn's query result — run a fresh
+  read query.
 - **Take the model as given — don't critique it.** Its fields, types, triggers and oddities are
   the customer's; relay them. Judging or changing the model, triggers or custom UI is the
   `aspen-code` lane.
@@ -191,6 +230,10 @@ user; anything written is attributed to that user, not to the host account.
 | Thought | Reality |
 |---------|---------|
 | "I'll guess the field name" | It carries a suffix. Describe returns the real names in one call. |
+| "I already queried those opportunities two turns ago" | CRM data changes between turns. Re-query live for current state. |
+| "I'll use `/data/search` or `/data/instant-search` to find a contact" | Global search skips all standard `_p` objects; instant-search takes no search term and only lists recently viewed records. Use `/data/search/contact_p` (or AQL `/data/query`). |
+| "The owner is Michael Mayer, so I'll say 'Michael Mayer owns it'" | Check `describe/me`: if `owner_p` is the signed-in user, say "you", never their name in the third person. |
+| "The user asked to update the close date, so I'll send it" | Read the record first (including `owner_p`). If someone else owns it, call that out explicitly, show the diff, and wait for yes. |
 | "HTTP 2xx, so every row landed" | A 207 means some item warned or failed (`partial` only if some also succeeded). Read `outcome` and each `body.data[i].status`. |
 | "The tool errored, so there's nothing to read" | A `failed` result still carries its `failures[]`. Read `detail`, fix, resend. |
 | "I'll send `1` in the body" | `"1"`. Only a checkbox takes a bare `true`/`false`. And unquoted in a `WHERE` clause. |
@@ -200,7 +243,7 @@ user; anything written is attributed to that user, not to the host account.
 | "I'll read it through `execute_api_request`" | Reads go through `execute_read_only_api_request`. |
 | "The user declined, I'll try a smaller version" | A no is a no. Ask. |
 | "40 records — I'll call update 40 times" | One `PATCH` of up to 100 rows, one yes in the conversation. `records`. |
-| "I'll delete it to clean up" | Hard delete, no undo; referencing records cascade or clear. Explicit yes first; prefer an update that neutralises it. |
-| "I'll link them to the record" | There are no links. Name the record and its `id_p`. |
+| "I'll delete it to clean up" | Hard delete, no undo; referencing records cascade or clear. Explicit yes first; prefer an update that neutralises it. Never sweep with bare `cb_p = CURRENT_USER()`, and walk derived/child rows by parent `id_p` (`bulk-data`). |
+| "I'll guess a host or `/accounts/123` URL" | Take `<instance_url>` from the MCP connector URL (strip `/mcp`) and use `/ui/objects/<object_name>[/<id_p>]` with the real `_p`/`_c` name from Describe. |
 | "Paste your API key and I'll fix the connection" | Never. The user reconnects the connector. |
 | "`truncated: true`, but the rows I got look fine" | They're a fragment. Narrow and re-ask. |
