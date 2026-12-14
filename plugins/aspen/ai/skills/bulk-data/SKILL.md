@@ -18,8 +18,14 @@ and small enough to review. Counts and reads go through `execute_read_only_api_r
 
 Every row you write passes through your own tool calls, and the host may ask the user to
 approve each chunk. A 300-row update is 3 requests; 5,000 rows is 50. Tell the user the row
-count, the number of chunks, and roughly what it involves **before** starting — and for a
-very large load, ask whether they would rather use the app's own tools.
+count, the number of chunks, and roughly what it involves **before** starting.
+
+For a very large or file-driven load, offer a **script** the user runs, where the host can run
+code that reaches the instance. It sends the same chunked requests to
+`<instance_url>/api/v24.3/data/<object>` with `Authorization: Bearer <key>`, an instance API
+key the user creates and puts in the script's environment, never in the conversation. The key
+acts as the user who created it: that user creates, and by default owns, every record. The
+plan and the yes below still come first.
 
 **Contacts are the exception.** A contact's `status_p` can't be written and contacts are not
 deletable (`DELETE /data/contact_p` is refused): every contact inactivate, reactivate or
@@ -49,7 +55,8 @@ and confirm the list once for all of them.
 3. **Build the rows.** Updates and deletes need `id_p` on every row; deletes carry **only**
    `id_p`. An `id_p` that appears twice in one chunk fails both of its rows. For a file-driven load, read and transform the file with code where your host has
    a shell or sandbox — map its columns to API names from describe, turn picklist labels into
-   item **names**, and turn every value into a **string** (a checkbox takes `true`/`false`).
+   item **names**, and turn every value into a **string**, except a checkbox, which takes a JSON
+   `true`/`false`: map a file's `Yes`, `TRUE` or `1` to it.
    Keep the mapping where the user can see it.
 4. **Plan, show, confirm once.** Counts, the mapping, a sample of rows, the number of chunks,
    and anything surprising the filter caught. For a delete: that it is permanent, and what goes
@@ -83,6 +90,11 @@ state-machine transition guards, `after_*` cascades) maintain or validate derive
 batch built from a stale snapshot or skipping intermediate states can fight them. When loading
 `contact_role_p` or `team_role_p` assignments after linking records, query existing pairs first
 and split them into `PATCH` (existing rows) vs `POST` (new pairs).
+
+Create **parents before children**. A record of an object with parent fields (`subtype:
+parent`, such as `note_p.what_p`) needs one of them set, or it is refused with "At least one
+parent field must remain set" (`PARENT_FIELDS_REQUIRED`). Hold each child until its parent's
+chunk lands, then fill in the parent's new `id`; keep a map from each source key to that `id`.
 
 Delete **children before parents**, and break reference cycles first (clear the lookup on one
 side). `deletion-strategy` on the child's reference field decides: `block` refuses the parent's
@@ -129,6 +141,8 @@ well-connected parents smaller.
 | A create is refused for `otype_p` | The object uses record types. Set `otype_p` to a type's name — `/describe/identifiers/object_type_p`, or read one off an existing record. |
 | A `LIKE` filter is refused | Trailing wildcard only. |
 | A polyid or currency write doesn't stick | Both are sets: polyid id **and** its object-type field; currency amount **and** its code — never the converted amount. A currency with no current exchange rate is refused. |
+| `ccode_p`: "A value is required for this field" | A row that sets a currency amount needs `ccode_p` (a `currency_p` id) in the row or already stored. The app fills it in on create; the API does not. Read one off an existing record. |
+| "Object type '…' is not allowed for field 'whaton_p'", or "A task can relate to a person or a record, not both" | The parent is outside the polyid's `allowed-objects`. On the platform model a note attaches to an opportunity, contact or account, and a task's `what_p` takes only an opportunity. A task names a person (`who_p`) or a record (`what_p`), never both. |
 | A picklist value is refused | `INVALID_PICKLIST_ITEM`: the body takes the item **name** (`closed_won_c`), not the label the spreadsheet shows, and the item must be active. |
 | A contact update, or a record pointing at a contact, is refused | The contact is Inactive (reactivate it) or Merged (write to the survivor named in the message); only the system edits or accepts references to those. Check `status_p`. |
 | `DUPLICATE_DATA` on `contact_role_chk_p` or `team_role_chk_p` | One row per `(contact_p, what_p)` / `(team_p, what_p)` pair; primary pointers and owners auto-create blank (`role_p` null) rows. Query existing rows and `PATCH` them instead of `POST`ing. |

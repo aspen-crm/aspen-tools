@@ -80,7 +80,8 @@ immediately before any write**.
 When `uses-object-types` is true (which customers can also enable on standard objects like
 `account_p`, `case_p`, `lead_p` or `quote_p`), the object has record types (`object_type_p`):
 allowed fields, per-type `required` flags, narrowed polyid `allowed-objects`, picklist filters
-and layouts can all differ per type. List them with
+and layouts can all differ per type. Record types are metadata, not records: AQL refuses
+`FROM object_type_p` as an unknown object. List them with
 `/describe/identifiers/object_type_p {"filter": {"object": ["opportunity_p"], "active": true}}`,
 and always resolve the object **for that type** before a create:
 `{"data": [{"name": "opportunity_p", "object-type": "<type name>"}]}`. For an existing record,
